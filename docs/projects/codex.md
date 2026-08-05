@@ -56,6 +56,24 @@ loop {
 }
 ```
 
+整条循环画成图：
+
+```mermaid
+flowchart TD
+    A["用户输入<br/>submit_user_input"] --> B["run_turn<br/>turn.rs:150"]
+    B --> C["loop 开始<br/>turn.rs:272"]
+    C --> D["拼上下文<br/>clone_history.for_prompt"]
+    D --> E["模型调用<br/>run_sampling_request → client_session.stream"]
+    E --> F{"流内事件"}
+    F -->|"文本"| G["emit_streamed_assistant_text_delta<br/>TUI 渲染"]
+    F -->|"FunctionCall"| H["handle_output_item_done<br/>压入 in_flight 队列"]
+    H --> I["dispatch_tool_call<br/>router.rs:210"]
+    I --> J["orchestrator.run<br/>审批 + 沙箱 + 执行"]
+    J --> K["drain_in_flight 回收结果<br/>record_conversation_items"]
+    K --> C
+    G --> C
+```
+
 模型调用 `try_run_sampling_request`（turn.rs:2144）内 `client_session.stream(prompt, ...)`（:2184）走 Responses API（可 WebSocket）。流式返回的 `FunctionCall` 经 `handle_output_item_done` 变成 `tool_future` 压入 `in_flight.push_back(tool_future)`（turn.rs:2351），由 `drain_in_flight`（:2100）回收结果并 `record_conversation_items` 回写。**并行子代理的「并行」在代码里就藏在这里**：in_flight 队列允许多个工具 future 同时飞行。
 
 ### 工具系统
@@ -77,7 +95,25 @@ let needs_approval = match policy {
 };
 ```
 
-`orchestrator.rs` 依 `ExecApprovalRequirement::{Skip, Forbidden, NeedsApproval}` 分支；需要审批时 `approvals.rs:190 resolve_tool_approval` → `ApprovalReviewer::{User, Guardian}`（User 走 TUI 弹窗，Guardian 走自动 review）。
+`orchestrator.rs` 依 `ExecApprovalRequirement::{Skip, Forbidden, NeedsApproval}` 分支；需要审批时 `approvals.rs:190 resolve_tool_approval` → `ApprovalReviewer::{User, Guardian}`（User 走 TUI 弹窗，Guardian 走自动 review）。整条决策链：
+
+```mermaid
+flowchart TD
+    A["工具调用到来"] --> B{"SandboxMode<br/>protocol/config_types.rs:86"}
+    B -->|"read-only"| C["suggest：只读诊断<br/>不落盘"]
+    B -->|"workspace-write"| D{"AskForApproval 策略"}
+    B -->|"danger-full-access"| E["full-auto<br/>沙箱断网执行"]
+    D -->|"Never / UnlessTrusted"| F["直接执行"]
+    D -->|"OnRequest"| G["resolve_tool_approval<br/>approvals.rs:190"]
+    G --> H{"ApprovalReviewer"}
+    H -->|"User"| I["TUI 弹窗问人"]
+    H -->|"Guardian"| J["自动 review"]
+    I --> K["执行或拒绝"]
+    J --> K
+    E --> L["network-proxy<br/>按 network policy 放行/拒绝"]
+    L --> K
+    F --> K
+```
 
 沙箱是平台级的（`sandboxing/src/manager.rs:35`）：`SandboxType::{None, MacosSeatbelt, LinuxSeccomp, WindowsRestrictedToken}`，对命令做 bwrap / seatbelt / 受限令牌变换。断网靠 `spawn.rs:20` 的 `CODEX_SANDBOX_NETWORK_DISABLED` 环境变量 + `network-proxy` crate（MITM / SOCKS5 代理按 network policy 放行或拒绝，`network_policy.rs:138 deny`）。「全自动断网」不是配置项，是进程环境 + 流量代理两层实现的。
 

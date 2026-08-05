@@ -47,6 +47,21 @@ if (parsed.print || !stdinIsTTY || !stdoutIsTTY) return "print";
 return "interactive";
 ```
 
+```mermaid
+flowchart TD
+    A["main.ts:109 resolveAppMode"] --> B{"--mode rpc?"}
+    B -->|"是"| RPC["rpc 模式<br/>rpc-mode.ts runRpcMode<br/>CBOR 远程会话"]
+    B -->|"否"| C{"--mode json?"}
+    C -->|"是"| JSON["json 模式<br/>modes/json-event.ts toJsonEvent"]
+    C -->|"否"| D{"--print 或非 TTY?"}
+    D -->|"是"| PRINT["print 模式<br/>print-mode.ts runPrintMode"]
+    D -->|"否"| TUI["interactive 模式<br/>interactive-mode.ts run()"]
+    RPC --> K["同一内核：Agent.prompt → runAgentLoop"]
+    JSON --> K
+    PRINT --> K
+    TUI --> K
+```
+
 交互模式：`modes/interactive/interactive-mode.ts:987 run()` 主循环 → :1072 `await this.session.prompt(userInput)`。调用链：`AgentSession.prompt`（`core/agent-session.ts:305`）→ `_runAgentPrompt`（:1064，agent.prompt + retry/compact 续跑）→ `packages/agent/src/agent.ts:346 Agent.prompt` → `runPromptMessages`（:405）→ `agent-loop.ts:95 runAgentLoop` → :155 `runLoop`（外层 while 处理 follow-up / steer 消息，内层 while 处理工具调用）。模型调用在 :299 `streamAssistantResponse` → `streamSimple`（`pi-ai/compat.ts:275`，经 apiProviderRegistry 分发到具体 provider）。工具执行 :411 `executeToolCalls` → :666 `executePreparedToolCall` **直接 `tool.execute`**，没有审批层。
 
 ### 工具系统：四个工具在 coding-agent 层，不在 agent-core 层
@@ -79,6 +94,19 @@ const result = await prepared.tool.execute(
 ### 会话与状态：JSONL 会话树
 
 `core/session-manager.ts`：文件在 `<agentDir>/sessions/--<cwd 编码>--/<ts>_<id>.jsonl`（`getDefaultSessionDirPath` :476，`agentDir` 默认 `~/.pi/agent`）。每行一个 entry（`SessionHeader` + `message / compaction / branch_summary / custom / label` 等类型），`parentId` 链成树，`leafId` 指向当前叶（`SessionManager` :855，`_appendEntry` :1044 追加并落盘）。**fork**：`createBranchedSession`（:1412）沿 `getBranch(leafId)` 保留路径、去 label 重链，写新 `<ts>_<id>.jsonl` 并记录 `parentSession` 头。**compact**：`CompactionEntry`（含 `firstKeptEntryId`）+ `buildSessionContext`（:418）沿叶路径重放、省略旧条目；摘要生成在 `core/compaction/compaction.ts`。持久化触发：`agent-session.ts:656` 在 `message_end` 事件里 `appendMessage(event.message)`——**一次会话就是一行行 JSONL，可 diff、可 grep、可发布**。
+
+```mermaid
+flowchart TB
+    S0["会话头<br/>sessions/--cwd--/&lt;ts&gt;_&lt;id&gt;.jsonl"] --> S1["entry 1（message）"]
+    S1 --> S2["entry 2（message）"]
+    S2 --> S3["entry 3（tool_call…）"]
+    S3 -->|"fork：createBranchedSession :1412"| B1["分支：entry 4'（message）<br/>新文件，parentSession 头"]
+    S3 -->|"继续主线"| S4["entry 4（message）"]
+    B1 --> B2["分支继续…"]
+    S4 -->|"compact：CompactionEntry<br/>+ buildSessionContext :418"| CP["摘要 entry<br/>旧条目省略重放"]
+    CP --> S5["继续新消息"]
+    S5 --> LEAF["leafId 指向当前叶"]
+```
 
 ### 独特机制：system prompt 与订阅登录
 

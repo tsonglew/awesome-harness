@@ -49,6 +49,19 @@
 /* 封面目录卡片的徽标 */
 .VPFeature { border-radius: 14px; }
 
+/* ---------- Mermaid 流程图 ---------- */
+.vp-doc .mermaid-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 1.4rem 0 1.8rem;
+  padding: 18px 12px;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+.vp-doc .mermaid-wrap svg { max-width: 100%; height: auto; }
+
 /* ---------- 章节标题底部细线，模拟印刷感 ---------- */
 .vp-doc h1 {
   border-bottom: 2px solid var(--vp-c-divider);

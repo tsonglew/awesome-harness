@@ -20,7 +20,22 @@ while not task_done:
         session = compact(session)        # ⑤ 上下文管理：压缩 / checkpoint / 归档
 ```
 
-十家的工程差异都藏在这个循环的细节里：
+十家的工程差异都藏在这个循环的细节里。把上面这段伪代码画成图，就是所有 harness 的心脏：
+
+```mermaid
+flowchart LR
+    U["用户输入"] --> S{"会话状态<br/>system + messages"}
+    S --> M["模型 turn"]
+    M -->|"最终回答"| V{"任务验收<br/>部分实现有独立 judge"}
+    M -->|"工具调用"| T["执行工具<br/>读文件 / 跑命令 / 搜索"]
+    T --> R["观察结果拼回上下文"]
+    R --> C{"上下文过大?"}
+    C -->|"是"| CP["压缩 / checkpoint / 归档"]
+    C -->|"否"| S
+    CP --> S
+    V -->|"通过"| DONE["任务完成"]
+    V -->|"未通过"| S
+```
 
 - **模型 turn 的形态**：codex、grok-build 走原生流式（streaming-json 可供 CI 解析）；opencode 用 Vercel AI SDK 抽象掉各家差异；pi 的 `pi-ai` 包则统一了 20+ 提供商的 API 方言。
 - **验收逻辑**：多数 harness 把「模型说做完了」当作完成；MiMo-Code 引入了独立的 judge 模型复核 `/goal` 完成条件，防止「过早乐观收尾」。这是 200 步长任务的稳定性关键。

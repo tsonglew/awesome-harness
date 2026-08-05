@@ -62,6 +62,25 @@ while (true) {
 }
 ```
 
+```mermaid
+flowchart TD
+    A["session.prompt<br/>kimi-tui.ts:1443"] --> B["TurnFlow.prompt<br/>agent/turn/index.ts:166"]
+    B --> C["launch → turnWorker :400"]
+    C --> D["runOneTurn :567"]
+    D --> E["runTurn（while true）<br/>loop/run-turn.ts:89"]
+    E --> F["executeLoopStep<br/>loop/turn-step.ts:79"]
+    F --> G["KosongLLM.stream<br/>kosong generate()"]
+    G --> H{"工具调用?"}
+    H -->|"否"| I["本步结束，进入下一步或收尾"]
+    H -->|"是"| J["runToolCallBatch<br/>loop/tool-call.ts:138"]
+    J --> K["prepareToolCall :291<br/>PreToolUse hooks + 权限"]
+    K --> L["ToolScheduler<br/>loop/tool-scheduler.ts:24"]
+    L --> M["execution.execute(ctx)"]
+    M --> N["tool.result 事件 → 结果入 context"]
+    N --> E
+    I --> E
+```
+
 模型调用封装为 `LLM` 接口（`loop/llm.ts`），由 `KosongLLM`（`agent/turn/kosong-llm.ts:69`）实现（走 kosong 包的 `generate()`，含完成预算、媒体降级重发）。工具编排：`loop/tool-call.ts:138 runToolCallBatch` → `prepareToolCall` → `ToolScheduler`（`loop/tool-scheduler.ts:24`，按资源访问冲突并行/排队，结果按 provider 顺序回传）。
 
 ### 工具系统
@@ -98,6 +117,17 @@ const hookResult = await this.agent.hooks?.triggerBlock('PreToolUse', {
 ### 独特机制：视频输入、/mcp-config、SEA 打包
 
 - **视频输入没有 ffmpeg 抽帧**。`tools/support/video-delivery.ts:78 deliverVideoContent`：优先走 provider 的视频上传通道（`ms://<id>` 引用），失败回退 base64 `data:` 内联：
+
+```mermaid
+flowchart LR
+    A["用户拖入录屏"] --> B["ReadMediaFile<br/>tools/builtin/file/read-media.ts:301"]
+    B --> C["deliverVideoContent<br/>video-delivery.ts:78"]
+    C --> D{"provider 支持视频上传?"}
+    D -->|"是"| E["上传通道<br/>ms://&lt;id&gt; 引用"]
+    D -->|"否"| F["base64 data: 内联<br/>video_url 回退"]
+    E --> G["模型直接消费视频<br/>resolvePromptMedia"]
+    F --> G
+```
 
 ```ts
 return {

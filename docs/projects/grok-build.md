@@ -53,6 +53,28 @@ loop {
 }
 ```
 
+```mermaid
+flowchart TD
+    A["SessionCommand::Prompt<br/>run_loop.rs:597"] --> B["run_session<br/>tokio::select! 事件循环<br/>run_loop.rs:120"]
+    B --> C["handle_prompt<br/>turn.rs:241"]
+    C --> D["回合循环<br/>turn.rs:1993"]
+    D --> E["拼上下文<br/>chat_state_handle.build_request<br/>turn.rs:2129"]
+    E --> F["模型调用<br/>run_turn_via_sampler<br/>sampler_turn.rs:1142"]
+    F --> G{"还有工具调用?"}
+    G -->|"否"| H["TurnOutcome → 客户端输出"]
+    G -->|"是"| I["execute_tool_calls<br/>tool_calls.rs:355"]
+    I --> J["prepare_tool_call<br/>:895"]
+    J --> K1["plan gate :1049"]
+    J --> K2["pre_tool_use hooks :1102"]
+    J --> K3["权限 :1246"]
+    K1 --> L["dispatch_tool → call_tool<br/>tool_dispatch.rs:14 → workspace_ops.rs:1522"]
+    K2 --> L
+    K3 --> L
+    L --> M["Tool::run<br/>如 search_replace/mod.rs:879"]
+    M --> D
+    H --> N["流式输出给客户端"]
+```
+
 模型调用 `run_turn_via_sampler`（sampler_turn.rs:1142）→ `SamplerHandle::submit_and_collect`（sampler/src/handle.rs:113，SSE 流，client.rs 按 ApiBackend 分派 `conversation_stream`）。
 
 ### 工具系统
@@ -85,6 +107,18 @@ match access_kind {
 ### 独特机制：worktree 与 Claude Code 兼容
 
 **CoW worktree**：`xai-fast-worktree` crate（lib.rs 头注释：`git worktree add --no-checkout` + 并行 CoW 克隆 + BTRFS 快照 + SQLite 元数据）。会话级用 `session/worktree.rs:35 create_worktree_for_resume`；子代理级在 `agent/subagent/handle_request.rs:302`：
+
+```mermaid
+flowchart LR
+    A["主会话<br/>主 worktree"] -->|"派发子任务"| B["WorktreeBuilder<br/>xai-fast-worktree"]
+    B --> C["子代理 A<br/>独立 CoW worktree"]
+    B --> D["子代理 B<br/>独立 CoW worktree"]
+    B --> E["子代理 C<br/>独立 CoW worktree"]
+    C -->|"完成后汇报 diff"| F["验收 + merge 回主 worktree"]
+    D -->|"完成后汇报 diff"| F
+    E -->|"完成后汇报 diff"| F
+    F --> A
+```
 
 ```rust
 let mut builder = xai_fast_worktree::WorktreeBuilder::new(&source_clone, &dest)

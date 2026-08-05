@@ -70,11 +70,42 @@ const modelMsgs: ModelMessage[] = [...forkCtx.inheritedMessages, ...ownNewModelM
 // additions is empty for fork agents: system is taken verbatim from forkCtx.system.
 ```
 
+整条链路画成图——注意「继承 KV cache」的关键在中间那一步：
+
+```mermaid
+flowchart TD
+    A["主代理 runLoop<br/>上下文用到 20% / 45% / 70%"] --> B["tryStartCheckpointWriter<br/>session/checkpoint.ts:586"]
+    B --> C["buildPrefix<br/>llm-request-prefix.ts:47<br/>冻结父 system + tools + 消息到 watermark"]
+    C --> D["ForkContext<br/>actor/spawn.ts:70-112"]
+    D --> E["checkpoint-writer 子代理启动<br/>agent/agent.ts:343-385<br/>（无 prompt 字段，契约冻结）"]
+    E --> F["子代理首请求 = 父请求前缀逐字节相同<br/>prompt.ts:3653-3655"]
+    F --> G["命中 provider KV / prompt cache<br/>写 checkpoint 成本 ≈ 0"]
+    G --> H["Write 工具落盘<br/>memory-path-guard 限写 memory 树"]
+    H --> I["checkpoint.md / MEMORY.md / notes.md / tasks/"]
+```
+
 子代理的首次 LLM 请求与父代理的请求前缀字节一致，直接命中 provider 的 KV/prompt cache（源码注释原文："Schema parity with parent … prompt-cache parity"）——这就是「继承 KV cache」的实相：不是共享什么缓存句柄，而是**让请求前缀逐字节相同**，占缓存的便宜。工具可见性也用 `forkCtx.parentPermission` 对齐（prompt.ts:3700）。写入由 writer 用 Write 工具完成，受 memory-path-guard 限制只能写 memory 树（`checkpoint.ts:120-137` 先播种模板）。
 
 ### /goal 与 judge 模型
 
-`session/goal.ts`：`JUDGE_SYSTEM`（:64）、`evaluate`（:144，独立模型调用、temperature 0、结构化输出 Verdict）。runLoop 停止前过 `goalGate`（`prompt.ts:2763-2830`）：judge 读完整 transcript 判定条件是否满足，不满足则重新注入继续跑，上限 `MAX_GOAL_REACT=12`（prompt.ts:165）；judge 失败时 fail-open 允许停止（不阻塞用户）。
+`session/goal.ts`：`JUDGE_SYSTEM`（:64）、`evaluate`（:144，独立模型调用、temperature 0、结构化输出 Verdict）。runLoop 停止前过 `goalGate`（`prompt.ts:2763-2830`）：
+
+```mermaid
+flowchart TD
+    A["runLoop 准备停止"] --> B{"已设定 /goal 目标?"}
+    B -->|"否"| C["直接结束"]
+    B -->|"是"| D["goalGate<br/>prompt.ts:2763-2830"]
+    D --> E["judge 模型读完整 transcript<br/>session/goal.ts evaluate :144"]
+    E --> F{"条件满足?"}
+    F -->|"满足"| C
+    F -->|"不满足"| G{"已重试 12 次?<br/>MAX_GOAL_REACT"}
+    G -->|"否"| H["重新注入目标信息，继续跑"]
+    H --> D
+    G -->|"是"| C
+    C --> I["fail-open：judge 出错也允许停止"]
+```
+
+judge 读完整 transcript 判定条件是否满足，不满足则重新注入继续跑，上限 `MAX_GOAL_REACT=12`（prompt.ts:165）；judge 失败时 fail-open 允许停止（不阻塞用户）。
 
 ### 四层记忆的落盘
 

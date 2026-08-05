@@ -43,8 +43,27 @@ packages/                     扩展 SDK
 
 GUI 和 TUI 确实只是两个 HTTP/SSE 客户端：
 
-- GUI：`src/main/runtime/kun-process-controller.ts` 拉起 kun 子进程，`kun-adapter.ts` 提供 baseUrl 与鉴权头，`runtime-sse-ipc.ts` 把 SSE 帧代理给 renderer；
-- TUI：`kun/src/tui/client.ts` 的 `resolveTuiConnection` + `cli/shared-runtime.ts` 的 `ensureSharedRuntime`（runtime discovery 目录 + `KUN_RUNTIME_LAUNCH_MODE=shared`）连接同一个共享运行时。
+```mermaid
+flowchart TB
+    subgraph GUI["桌面 GUI（Electron）"]
+        G1["kun-process-controller.ts<br/>拉起/守护 kun 子进程"]
+        G2["kun-adapter.ts<br/>baseUrl + 鉴权头"]
+        G3["runtime-sse-ipc.ts<br/>SSE → renderer"]
+    end
+    subgraph TUI["终端 TUI"]
+        T1["resolveTuiConnection<br/>tui/client.ts"]
+        T2["ensureSharedRuntime<br/>KUN_RUNTIME_LAUNCH_MODE=shared"]
+    end
+    G2 --> SRV["kun serve 本地运行时<br/>HTTP + SSE"]
+    T1 --> SRV
+    SRV --> RT["自研 Router :param 匹配<br/>server/routes/*.ts"]
+    RT --> LOOP["AgentLoop.runTurnOwned<br/>loop/agent-loop.ts"]
+    RT --> GRAPH["GraphScheduler<br/>graph/graph-scheduler.ts"]
+    LOOP --> EVT["server/sse.ts 事件流"]
+    GRAPH --> EVT
+    EVT --> G3
+    EVT --> T3["tui/sse.ts"]
+```
 
 ### Agent Graph 的实现
 
@@ -58,7 +77,22 @@ GUI 和 TUI 确实只是两个 HTTP/SSE 客户端：
 // Parent tool/provider/memory boundary; profile permissions may only narrow it
 ```
 
-每个子代理启动前生成 `ChildSecuritySnapshot`（allowedTools / blockedTools / allowedReadPaths 等 zod 结构），在父边界之内收窄。「验收后接力」就是节点状态机 `submitted → reviewing → accepted` 的转移。
+每个子代理启动前生成 `ChildSecuritySnapshot`（allowedTools / blockedTools / allowedReadPaths 等 zod 结构），在父边界之内收窄。「验收后接力」就是节点状态机 `submitted → reviewing → accepted` 的转移。整条委派链：
+
+```mermaid
+flowchart TD
+    A["GraphScheduler<br/>graph-scheduler.ts<br/>5s tick"] --> B["graph-reducer.ts 状态机<br/>RUN / NODE / ATTEMPT 转移"]
+    B --> C["graph-intent-compiler.ts<br/>plan → 任务（acceptanceCriteria + readScopes/writeScopes）"]
+    C --> D["委派子代理<br/>delegation-runtime.ts"]
+    D --> E["ChildSecuritySnapshot<br/>权限在父边界内收窄"]
+    E --> F["子代理执行<br/>child-agent-executor.ts"]
+    F --> G{"验收 reviewerKind"}
+    G -->|"deterministic / peer / lead / human"| H["submitted → reviewing → accepted"]
+    H -->|"验收通过"| I["接力下一个节点"]
+    H -->|"验收失败"| J["重试 / 重派"]
+    J --> D
+    I --> B
+```
 
 ### 六步工作流的真实形态
 

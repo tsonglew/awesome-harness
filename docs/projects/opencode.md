@@ -51,6 +51,22 @@ const runLoop: (sessionID: SessionID) => Effect.Effect<SessionV1.WithParts> = Ef
       // ... 每步经 processor.create 拿 Handle，handle.process 发起一次 LLM 流式请求
 ```
 
+```mermaid
+flowchart TD
+    A["HTTP 请求<br/>HttpApiApp.webHandler"] --> B["SessionHttpApi.prompt<br/>session.ts:293"]
+    B --> C["promptSvc.prompt<br/>session/prompt.ts:1052"]
+    C --> D["createUserMessage"]
+    D --> E["loop() :1343"]
+    E --> F["runLoop :1081<br/>while true"]
+    F --> G["handle.process :1242<br/>发起一次 LLM 流式请求"]
+    G --> H{"结果"}
+    H -->|"工具调用"| I["SessionTools.resolve<br/>session/tools.ts:41"]
+    I --> J["tool.execute<br/>tool/registry.ts 分发"]
+    J --> K["settleToolCall<br/>processor.ts:123"]
+    K --> F
+    H -->|"'stop' / 'compact' / 'continue'"| F
+```
+
 每步的返回值是 `"stop" | "compact" | "continue"`，决定循环是否续步。整个引擎跑在 Effect 上（Effect-TS 的依赖注入与结构化并发贯穿全仓）。
 
 ### 工具系统
@@ -78,6 +94,28 @@ export interface Def<Parameters, M> {
 表定义在 `packages/core/src/session/sql.ts`（`SessionTable` :22 含 revert/permission 列、`MessageTable` :68、`PartTable` :82，JSON 列 + drizzle sqlite）。retry 在 `session/retry.ts:176`（指数退避 policy）；revert 在 `session/revert.ts:38`，依赖 `snapshot/index.ts:67`——每个工作树在 `<data>/snapshot/<project>/<hash>` 下建一个影子 git 仓库，revert = 恢复快照补丁。这是「会话级回滚」的另一种实现（对比 CodePilot 的内存快照栈）。
 
 ### client/server 怎么落地
+
+```mermaid
+flowchart TB
+    subgraph CLIENTS["多个客户端"]
+        T["TUI<br/>cli/cmd/tui.ts → RPC → worker"]
+        D["桌面 App"]
+        W["Web"]
+        I["IDE（ACP<br/>acp/service.ts）"]
+        S["SDK 客户端<br/>x-opencode-directory 头"]
+    end
+    T --> SRV["本地 server<br/>Server.listen()"]
+    D --> SRV
+    W --> SRV
+    I --> SRV
+    S --> SRV
+    SRV --> RT["workspace-routing<br/>按目录路由到实例"]
+    RT --> SS["session / prompt.ts"]
+    SS --> LLM["模型（75+ 提供商）"]
+    SS --> TOOLS["tool/registry.ts"]
+    SS --> DB["SQLite 会话<br/>packages/core"]
+    SRV -. "SSE /event + WebSocket pty" .-> T
+```
 
 TUI 通过 RPC（`cli/cmd/tui.ts:22` `createWorkerFetch`）把 fetch/EventSource 桥接到 worker 内的进程内 `Server.listen()`（`cli/tui/worker.ts:42`）；独立部署用 `opencode serve`。多客户端：SDK 的 `createOpencodeClient` 给请求加 `x-opencode-directory` 头，server 按目录经 workspace-routing middleware 路由到对应实例；事件流是 SSE（`GET /event`），pty 走 WebSocket；ACP 在进程内基于 SDK 实现（`acp/service.ts`）。
 

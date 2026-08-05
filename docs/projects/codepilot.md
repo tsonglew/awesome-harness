@@ -53,6 +53,23 @@ async function startServerOnStablePort(): Promise<number> {
 | `claude-code-sdk` | `runtime/sdk-runtime.ts` → claude-client.ts:934 | `@anthropic-ai/claude-agent-sdk` 的 `query()`，spawn 系统里的 claude CLI 子进程 |
 | `codex_runtime` | `src/lib/codex/` | 独立运行时 |
 
+```mermaid
+flowchart TD
+    A["UI 消息<br/>MessageInput"] --> B["POST /api/chat<br/>route.ts"]
+    B --> C["streamClaude<br/>claude-client.ts"]
+    C --> D["resolveRuntime<br/>runtime/registry.ts<br/>按会话 runtime_pin 分流"]
+    D --> E{"运行时?"}
+    E -->|"native"| F["agent-loop.ts<br/>streamText 手写循环<br/>权限 + 持久化每步拦截"]
+    E -->|"claude-code-sdk"| G["SDK query()<br/>spawn 系统 claude CLI<br/>事件经迭代器回传"]
+    E -->|"codex_runtime"| H["src/lib/codex/"]
+    F --> I["builtin-tools + mcp-tool-adapter<br/>permission-checker 把关"]
+    G --> J["工具在 claude CLI 子进程内执行"]
+    I --> K["SSE 事件流回渲染层"]
+    J --> K
+    H --> K
+    K --> L["useSSEStream.ts → MessageList"]
+```
+
 没有 UI 消费方时（后台任务、cron 调度）走同一链路，由 `headless-claude.ts` 包装。
 
 ### 核心机制源码落点
@@ -66,6 +83,28 @@ async function startServerOnStablePort(): Promise<number> {
 `better-sqlite3` + `PRAGMA journal_mode = WAL`（db.ts:168），库文件 `~/.codepilot/codepilot.db`。表结构（db.ts:190-467）覆盖会话与消息（`chat_sessions` 含 `sdk_session_id`、`runtime_pin`；`messages` 含 `stream_status`）、子代理运行记录（`subagent_runs`、`subagent_run_events`）、渠道消息（`channel_*` 系列，桥接去重与审计）。
 
 ### 端到端代码路径
+
+```mermaid
+sequenceDiagram
+    participant UI as MessageInput / useSSEStream
+    participant API as /api/chat route.ts
+    participant CC as claude-client.ts
+    participant RT as runtime/registry.ts
+    participant AG as agent-loop.ts (native)
+    participant DB as SQLite (WAL)
+
+    UI->>API: fetch POST /api/chat
+    API->>API: 校验 / 权限模式 / 上下文组装 / 持久化消息
+    API->>CC: streamClaude({...}) :759
+    CC->>RT: resolveRuntime()（runtime_pin 分流）
+    RT-->>CC: native | claude-code-sdk | codex
+    CC->>AG: runtime.stream() → runAgentLoop
+    AG->>AG: assembleTools → streamText 循环
+    AG->>AG: 工具执行（builtin / mcp / permission-checker）
+    AG-->>API: SSE 事件流（text / tool_use / tool_result / done）
+    API->>DB: 落库
+    API-->>UI: SSE 事件 → 渲染
+```
 
 1. UI：`MessageInput` → `src/hooks/useSSEStream.ts` fetch POST `/api/chat`
 2. `src/app/api/chat/route.ts`：校验、权限模式、上下文组装、持久化用户消息

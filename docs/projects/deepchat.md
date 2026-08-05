@@ -48,6 +48,20 @@ const client = this.createClientProxy()
 const connection = new ClientSideConnection(() => client, stream)
 ```
 
+```mermaid
+flowchart TD
+    A["模型选择器<br/>acpProvider.ts fetchProviderModels :177<br/>agent → 模型（group: 'ACP'）"] --> B["用户发送消息<br/>chatService → turnCoordinator"]
+    B --> C["sessionController.open<br/>acpProvider.ts :380-458"]
+    C --> D["connection.prompt<br/>{sessionId, prompt}"]
+    D --> E["ClientSideConnection<br/>agent stdio JSON-RPC（ACP 协议）"]
+    E --> F["外部编码 agent 子进程<br/>如 Claude Code"]
+    F -. "ACP 事件回传" .-> G["acpContentMapper.ts<br/>事件 → LLMCoreStreamEvent"]
+    G --> H["text / toolCallStart / toolCallUpdate / plan"]
+    H --> I["事件总线 chat.stream.updated"]
+    I --> J["渲染层 useMessageWindow<br/>displayMessage.ts plan block :243"]
+    J --> K["MessageItemAssistant / MessageBlockToolCall"]
+```
+
 **模型选择器里的 ACP**：`src/main/provider/providers/acpProvider.ts` 继承 `BaseLLMProvider`，`fetchProviderModels()`（:177）把每个已启用的 agent 映射成模型：
 
 ```ts

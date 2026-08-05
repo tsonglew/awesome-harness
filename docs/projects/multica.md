@@ -45,6 +45,17 @@ status TEXT NOT NULL DEFAULT 'queued'
     CHECK (status IN ('queued', 'dispatched', 'running', 'completed', 'failed', 'cancelled'))
 ```
 
+```mermaid
+flowchart LR
+    Q["queued<br/>入队"] -->|"ClaimAgentTask<br/>FOR UPDATE SKIP LOCKED"| D["dispatched<br/>daemon 接单"]
+    D -->|"StartAgentTask"| R["running<br/>agent 执行中"]
+    R -->|"CompleteAgentTask"| C["completed"]
+    R -->|"FailAgentTask"| F["failed"]
+    R -->|"取消"| X["cancelled"]
+    F -->|"重试（lease/retry 迁移 055）"| Q
+    C --> SK["SKILL.md 沉淀<br/>skill_create.go"]
+```
+
 状态转移由 SQLC 生成的原子查询实现：`server/pkg/db/queries/agent.sql` 的 `ClaimAgentTask`（queued→dispatched，`FOR UPDATE SKIP LOCKED` + 同 issue/agent 串行化）、`StartAgentTask`、`CompleteAgentTask`、`FailAgentTask`；`055_task_lease_and_retry` 迁移又加了 lease/retry 机制。对应事件常量在 `server/pkg/protocol/events.go:33-41`（`task:queued / dispatch / running / progress / completed / failed / cancelled`）。
 
 ### Runtime 守护进程：怎么拉起一个 agent CLI
@@ -70,6 +81,29 @@ daemon 回传进度 → `handler/daemon.go` `ReportTaskProgress` → `service/ta
 关键表：`agent_task_queue`（任务状态机）、`issue`（001:58，状态 `backlog/todo/in_progress/in_review/done/blocked/cancelled`）、`agent`、`agent_runtime`（`runtime_mode local/cloud`、`status online/offline`、`daemon_id`）、`daemon_pairing_session`、`skill`/`skill_file`/`agent_skill`、`autopilot`/`autopilot_run`、`squad`、`sys_cron_executions`、`task_session`。daemon 在线状态由 `DaemonRegister`/`DaemonHeartbeat`（handler/daemon.go:380,933）写入 `agent_runtime`。
 
 ### 端到端代码路径
+
+```mermaid
+sequenceDiagram
+    participant W as "Webhook / UI"
+    participant SVC as "service/task.go"
+    participant BUS as "events.Bus"
+    participant DAEMON as "daemon（本机）"
+    participant CLI as "agent CLI"
+    participant WS as "realtime hub"
+
+    W->>SVC: EnqueueTaskForIssue（写 queued）
+    SVC->>BUS: NotifyTaskEnqueued
+    BUS->>DAEMON: daemon:task_available（daemonws 通道）
+    DAEMON->>SVC: POST /tasks/claim（ClaimAgentTask，SKIP LOCKED）
+    DAEMON->>CLI: exec.CommandContext 拉起 CLI（claude.go:73）
+    CLI-->>DAEMON: stdout 流（stream_scanner.go 逐行解析）
+    DAEMON->>SVC: StartTask / ReportProgress
+    SVC->>BUS: EventTaskProgress
+    BUS->>WS: 浏览器 /ws 实时进度
+    CLI-->>DAEMON: 退出（成功/失败）
+    DAEMON->>SVC: CompleteTask / FailTask
+    SVC-->>WS: task:completed / task:failed
+```
 
 1. 派单：`handler/autopilot_webhook.go` `HandleAutopilotWebhook`（或 `handler/issue_trigger.go`）→ `service/task.go` `EnqueueTaskForIssue`（写 queued）→ `NotifyTaskEnqueued` → `daemonws/notifier.go` 推 `daemon:task_available`
 2. daemon 拉起：`cmd/multica/cmd_daemon.go` → `daemon/daemon.go` `Run()` → `client.go` `ClaimTasks`（POST `/tasks/claim` → SQL `ClaimAgentTask`）→ `runTask` → `pkg/agent/claude.go` `Execute`（`exec.CommandContext`）
