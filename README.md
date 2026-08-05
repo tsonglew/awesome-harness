@@ -1,36 +1,36 @@
 # awesome-harness
 
-整理主流开源 **Agent Harness**（终端 Coding Agent 框架）项目的功能特性与实现方式。
+📖 **Agent Harness 全景** —— 十家开源 Agent Harness 的功能与实现方式研究，以「书」的形式组织：
+
+像读一本书一样理解终端编码代理：从「什么是 Agent Harness」到逐家解剖 codex、grok-build、opencode、kimi-code、MiMo-Code、pi、CodePilot、deepchat、Kun、multica 的实现方式，再到横向对比与选型指南。
 
 🌐 站点: <https://tsonglew.github.io/awesome-harness>
 
-## 收录项目
+## 内容结构
 
-| 项目 | 作者/组织 | 语言 | 定位 |
-|---|---|---|---|
-| [CodePilot](https://github.com/op7418/CodePilot) | op7418 | TypeScript (Electron) | 多模型桌面 agent 客户端 |
-| [codex](https://github.com/openai/codex) | OpenAI | Rust + TS | 终端编码 agent，沙箱/审批体系 |
-| [deepchat](https://github.com/ThinkInAIXYZ/deepchat) | ThinkInAIXYZ | TypeScript (Electron+Vue) | 桌面 agent 客户端，ACP 集成 |
-| [grok-build](https://github.com/xai-org/grok-build) | xAI | Rust | 全屏 TUI 编码 harness |
-| [kimi-code](https://github.com/MoonshotAI/kimi-code) | Moonshot AI | TypeScript | 终端编码代理，AI 原生 MCP 配置 |
-| [Kun](https://github.com/KunAgent/Kun) | KunAgent | TypeScript | 本地优先 agent 工作台（GUI+TUI） |
-| [MiMo-Code](https://github.com/XiaomiMiMo/MiMo-Code) | 小米 | TypeScript | opencode fork，分层记忆/checkpoint |
-| [multica](https://github.com/multica-ai/multica) | multica-ai | Go + Next.js | 多 agent 任务编排平台 |
-| [opencode](https://github.com/sst/opencode) | SST / Anomaly | Go → TS | Claude Code 开源平替 |
-| [pi-mono](https://github.com/earendil-works/pi) | earendil-works (badlogic) | TypeScript | 极简主义编码 agent + SDK |
+| 篇 | 章 | 内容 |
+|---|---|---|
+| 前言 | — | 缘起、范围、勘误 |
+| 第一篇 · 总论 | 第 1–2 章 | 什么是 Agent Harness / 解剖一个 Harness |
+| 第二篇 · 终端原生派 | 第 3–8 章 | codex、grok-build、opencode、kimi-code、MiMo-Code、pi |
+| 第三篇 · 桌面与工作台派 | 第 9–11 章 | CodePilot、deepchat、Kun |
+| 第四篇 · 编排平台派 | 第 12 章 | multica |
+| 第五篇 · 横向对比 | 第 13–14 章 | 特性矩阵 / 选型指南 |
+| 附录 | — | 术语表 |
 
-> 调研于 2026-08，star 数为近似值。
+另有 [llms.txt](https://tsonglew.github.io/awesome-harness/llms.txt) 提供给 AI 的文档索引。
 
 ## 本地开发
 
 ```bash
-# 直接打开
-open docs/index.html
-
-# 或起个本地服务
-python3 -m http.server -d docs 8000
+pnpm install          # 安装依赖（Node ≥ 18）
+pnpm docs:dev         # 本地预览 http://localhost:5173/awesome-harness/
+pnpm docs:build       # 构建到 docs/.vitepress/dist
+pnpm docs:preview     # 预览构建产物
 ```
+
+内容在 `docs/` 下，每章一个 markdown 文件（详见 `docs/.vitepress/config.mjs` 的侧边栏结构）。
 
 ## 部署
 
-静态站点位于 `docs/`，通过 GitHub Pages 发布（Settings → Pages → Source: `main` branch / `docs` folder）。
+推送 `main` 即触发 GitHub Actions（`.github/workflows/deploy.yml`）构建并发布到 GitHub Pages（Actions 构建方式）。首次部署需在仓库 Settings → Pages 确认 Source 为 **GitHub Actions**。

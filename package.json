@@ -1,0 +1,15 @@
+{
+  "name": "awesome-harness",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent Harness 全景 —— 十家开源 agent harness 的功能与实现方式研究",
+  "scripts": {
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  }
+}

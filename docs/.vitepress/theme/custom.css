@@ -1,0 +1,65 @@
+/* ============ Agent Harness 全景 · 书籍主题定制 ============ */
+
+/* ---------- 一句话定义（每章开头的引言块） ---------- */
+.vp-doc blockquote {
+  border-left: 4px solid var(--vp-c-brand-1);
+  background: linear-gradient(135deg, rgba(76, 194, 255, 0.07), rgba(167, 139, 250, 0.06));
+  border-radius: 0 10px 10px 0;
+  padding: 14px 20px;
+  margin: 1.2rem 0 2rem;
+  font-size: 1.06em;
+  color: var(--vp-c-text-1);
+}
+.vp-doc blockquote p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+/* ---------- 章前信息条（项目概况表上方的小注） ---------- */
+.chap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: -8px 0 20px;
+  padding: 10px 16px;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  font-size: 0.88rem;
+  color: var(--vp-c-text-2);
+}
+.chap-meta b { color: var(--vp-c-text-1); font-weight: 600; }
+
+/* ---------- 表格：让特性矩阵更耐读 ---------- */
+.vp-doc table {
+  font-size: 0.92rem;
+}
+.vp-doc td, .vp-doc th { padding: 8px 14px; }
+
+/* ---------- 首页封面 ---------- */
+.VPHero .name {
+  background: linear-gradient(120deg, #fff 30%, #4cc2ff 60%, #a78bfa 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.VPHero .text { font-size: 26px; }
+.VPHero .tagline { max-width: 760px; }
+
+/* 封面目录卡片的徽标 */
+.VPFeature { border-radius: 14px; }
+
+/* ---------- 章节标题底部细线，模拟印刷感 ---------- */
+.vp-doc h1 {
+  border-bottom: 2px solid var(--vp-c-divider);
+  padding-bottom: 0.45em;
+}
+.vp-doc h2 { margin-top: 2.4em; }
+
+/* ---------- 代码块 ---------- */
+.vp-doc div[class*='language-'] { border-radius: 10px; }
+
+/* ---------- 移动端 ---------- */
+@media (max-width: 640px) {
+  .chap-meta { font-size: 0.8rem; }
+}

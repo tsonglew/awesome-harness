@@ -1,0 +1,36 @@
+# Agent Harness 全景
+
+> 十家开源 Agent Harness 的功能与实现方式研究。
+> 数据调研于 2026-08，主要来自各项目 GitHub 仓库与 README。
+
+## 文档结构
+
+- [前言](https://tsonglew.github.io/awesome-harness/preface) — 缘起、范围与勘误
+- [第一章 什么是 Agent Harness](https://tsonglew.github.io/awesome-harness/intro/what-is-agent-harness) — 定义、六层共性架构、边界
+- [第二章 解剖一个 Harness](https://tsonglew.github.io/awesome-harness/intro/anatomy) — agent loop、工具、权限、状态
+- [第三章 codex（OpenAI）](https://tsonglew.github.io/awesome-harness/projects/codex) — 沙箱 + 三级审批，Rust
+- [第四章 grok-build（xAI）](https://tsonglew.github.io/awesome-harness/projects/grok-build) — 全屏 TUI + Rust workspace
+- [第五章 opencode（SST）](https://tsonglew.github.io/awesome-harness/projects/opencode) — client/server 架构开源平替
+- [第六章 kimi-code（Moonshot）](https://tsonglew.github.io/awesome-harness/projects/kimi-code) — 视频输入 + AI 原生 MCP 配置
+- [第七章 MiMo-Code（小米）](https://tsonglew.github.io/awesome-harness/projects/mimo-code) — KV-cache checkpoint 与四层记忆
+- [第八章 pi（badlogic）](https://tsonglew.github.io/awesome-harness/projects/pi) — 极简主义，四个工具
+- [第九章 CodePilot（op7418）](https://tsonglew.github.io/awesome-harness/projects/codepilot) — 桌面客户端 + IM 遥控
+- [第十章 deepchat（ThinkInAI）](https://tsonglew.github.io/awesome-harness/projects/deepchat) — ACP 集成桌面客户端
+- [第十一章 Kun（KunAgent）](https://tsonglew.github.io/awesome-harness/projects/kun) — Agent Graph 委派工作流
+- [第十二章 multica](https://tsonglew.github.io/awesome-harness/projects/multica) — agent 编排平台
+- [第十三章 特性矩阵](https://tsonglew.github.io/awesome-harness/compare/matrix) — 横向对比
+- [第十四章 选型指南](https://tsonglew.github.io/awesome-harness/compare/selection) — 场景驱动的选型
+- [附录 术语表](https://tsonglew.github.io/awesome-harness/appendix/glossary) — 术语解释
+
+## 收录项目（GitHub）
+
+- CodePilot — https://github.com/op7418/CodePilot
+- codex — https://github.com/openai/codex
+- deepchat — https://github.com/ThinkInAIXYZ/deepchat
+- grok-build — https://github.com/xai-org/grok-build
+- kimi-code — https://github.com/MoonshotAI/kimi-code
+- Kun — https://github.com/KunAgent/Kun
+- MiMo-Code — https://github.com/XiaomiMiMo/MiMo-Code
+- multica — https://github.com/multica-ai/multica
+- opencode — https://github.com/sst/opencode
+- pi（原 pi-mono）— https://github.com/earendil-works/pi
