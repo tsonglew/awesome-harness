@@ -3,7 +3,7 @@
 > 小米开源的终端原生编码 agent harness，口号「Where Models and Agents Co-Evolve」。它本质是 opencode 的深度 fork，但改造的深度足以让它自成一家：四层持久记忆、独立 checkpoint 子代理、KV-cache 继承，专治长程任务（200+ 步）的「失忆」与「崩溃」。
 
 <div class="chap-meta">
-<b>仓库</b> github.com/XiaomiMiMo/MiMo-Code · <b>作者</b> 小米 MiMo 团队 · <b>语言</b> TypeScript · <b>许可证</b> MIT · <b>stars</b> ≈ 12.6k（2026-08） · <b>血缘</b> opencode 的 fork
+<b>仓库</b> github.com/XiaomiMiMo/MiMo-Code · <b>作者</b> 小米 MiMo 团队 · <b>语言</b> TypeScript · <b>许可证</b> MIT · <b>stars</b> ≈ 12.6k（2026-08） · <b>血缘</b> opencode 的 fork · <b>源码分析基线</b> commit bf2d300
 </div>
 
 ## 7.1 项目概况
@@ -29,38 +29,94 @@ MiMo-Code 以 opencode 为底座（包名改为 `@mimo-ai/*`），把重心押�
 - **JS 工作流脚本**：`deep-research` 等多步工作流写成 JS 脚本复用；20+ 内置 skills。
 - **自我进化**：`/dream`、`/distill` 让 agent 总结自己的经验、沉淀成可复用的 skill/记忆；`/voice` 语音输入。
 
-## 7.3 实现方式解剖
+## 7.3 源码解剖
 
-- **架构**：沿用 opencode 的服务端/客户端结构，一个 server 管状态，多个客户端可连；工具定义、MCP 与插件体系继承自 opencode（第五章的架构即其底座）。
-- **记忆与检索**：SQLite + FTS5 全文索引，「进度日志」可按关键词检索。记忆不只是文件，还是可查询的库。
-- **checkpoint 的经济学**：checkpoint 子代理共享父代理的 KV cache（prompt 缓存），所以「写一份完整 checkpoint」的增量成本只有「写动作」本身。这是它敢在 20% 上下文时就落盘的原因。对理解长程 agent 设计，这是全书最重要的一个机制。
-- **模型支持**：MiMo 平台 OAuth、Codex OAuth、Claude Code 凭据导入，以及 75+ OpenAI 兼容提供商，几乎不挑模型。
-- **任务验收**：judge 模型独立于执行模型，「完成判定」不来自执行者自己，多一道独立视角。
+### 目录结构（对比 opencode：大合并）
 
-## 7.4 端到端工作流
+相对 opencode 的 monorepo（30 包），MiMo-Code 拍平成了 19 包：`core / server / protocol / llm / cli / client / codemode / effect-*` 全部删除，收进单包 `packages/opencode`（包名 `@mimo-ai/cli`，`"exports": {"./*": "./src/*.ts"}`）。新增了 opencode 完全没有的源码目录：`memory/`、`actor/`、`task/`、`workflow/`、`cron/`、`team/`、`inbox/`、`history/`、`metrics/`、`file/`。
 
-以「重构一个大型 monorepo 的构建系统」这类 100+ 步任务为例：
+### 入口与 Agent 循环
 
+入口 `packages/opencode/bin/mimo`。循环与 opencode 同源（`session/prompt.ts:2482 prompt()` → `loop()` :4231 → `runLoop` :3131），关键差异是**按 agentID 隔离消息切片**：
+
+```ts
+// prompt.ts:3131-3135
+while (true) {
+  if (!agentID || agentID === "main") yield* status.set(sessionID, { type: "busy" })
+  yield* inbox.drain(sessionID, agentID ?? "main").pipe(Effect.ignore)
+
+  // F37: filter by agentID so subagent slices stay isolated ...
+  let msgs = yield* MessageV2.filterCompactedEffect(sessionID, {
+    contextFrom: session.contextFrom, contextWatermark: session.contextWatermark,
+    agentID: agentID ?? "main",
+  })
 ```
-$ mimo                                             ← 启动（build 模式）
-你：/goal 目标：把 CI 构建时间压到 10 分钟内
-mimo：MEMORY.md 记录目标 → tasks/ 建日志
-  → 上下文 20%：checkpoint 子代理（继承 KV cache）落盘 checkpoint.md
-  → on-demand 并行子代理：一个分析构建缓存，一个排查依赖图
-  → 上下文 45%：再次 checkpoint → 继续实现
-  → judge 模型验收：「构建时间达标了吗？」→ 未达标 → 继续
-  → 上下文 70%：第三次 checkpoint
-  → /distill：把「这个 repo 的构建优化要点」沉淀为 skill 供下次复用
+
+主 agent 与多个 actor 在**同一个 sessionID 下并发跑**（各看各的消息切片）。对比 opencode 的父子 session 独立切片，这是「子代理即同一会话的分片」的设计。
+
+### 工具系统与写沙箱
+
+工具定义机制与 opencode 相同（Effect Schema），但内置工具更多：`tool/registry.ts:240-267`（bash / read / edit / write / actor / memory / history / task / cron / session / workflow / toolscript …）。新增 actor 工具（`tool/actor.ts`，spawn / run / wait / cancel 子代理）、session 工具（peer 互发消息）、workflow 工具（`tool/workflow.ts` 内联 JS 编排）。
+
+安全上有一个 opencode 没有的闸门：所有写工具收敛到 `tool/external-directory.ts:89 assertWriteAllowed`，它调用 `tool/memory-path-guard.ts` 的 `assertAgentWriteSandbox`——**checkpoint-writer 只能写 memory 树**，别的地方碰不得。
+
+### checkpoint-writer 子代理与 KV-cache 继承（全书的重点机制）
+
+agent 定义在 `agent/agent.ts:343-385`，没有 prompt 字段，因为 fork 契约冻结了父上下文。触发点在 `session/checkpoint.ts:586 tryStartCheckpointWriter`：fork 时用 `buildPrefix`（`session/llm-request-prefix.ts:47`）把**父 agent 的 system + tools + 到 watermark 为止的全部消息**冻结进 `ForkContext`（`actor/spawn.ts:70-112`）；子代理的 runLoop 走 fork 分支（`prompt.ts:3613-3654`）：
+
+```ts
+// prompt.ts:3653-3655
+const modelMsgs: ModelMessage[] = [...forkCtx.inheritedMessages, ...ownNewModelMsgs]
+// additions is empty for fork agents: system is taken verbatim from forkCtx.system.
 ```
 
-## 7.5 它不适合什么
+子代理的首次 LLM 请求与父代理的请求前缀字节一致，直接命中 provider 的 KV/prompt cache（源码注释原文："Schema parity with parent … prompt-cache parity"）——这就是「继承 KV cache」的实相：不是共享什么缓存句柄，而是**让请求前缀逐字节相同**，占缓存的便宜。工具可见性也用 `forkCtx.parentPermission` 对齐（prompt.ts:3700）。写入由 writer 用 Write 工具完成，受 memory-path-guard 限制只能写 memory 树（`checkpoint.ts:120-137` 先播种模板）。
+
+### /goal 与 judge 模型
+
+`session/goal.ts`：`JUDGE_SYSTEM`（:64）、`evaluate`（:144，独立模型调用、temperature 0、结构化输出 Verdict）。runLoop 停止前过 `goalGate`（`prompt.ts:2763-2830`）：judge 读完整 transcript 判定条件是否满足，不满足则重新注入继续跑，上限 `MAX_GOAL_REACT=12`（prompt.ts:165）；judge 失败时 fail-open 允许停止（不阻塞用户）。
+
+### 四层记忆的落盘
+
+`session/checkpoint-paths.ts` 定义路径：`checkpoint.md`（`<data>/memory/sessions/<sid>/`）、`MEMORY.md`（`<data>/memory/projects/<pid>/`）、`notes.md`、`tasks/<tid>/progress.md`；模板在 `session/checkpoint-templates.ts`（checkpoint 分 §1-§11 节，每节有 token 预算）。resume 路径是 `session/prompt.ts:367 rebuildFromCheckpoint`：把 checkpoint.md 读回上下文续跑。
+
+### 权限：plan 模式的 hardPermission
+
+build / plan / compose 三 agent 在 `agent/agent.ts:131-221`。相对 opencode 的改动：plan agent 新增 `hardPermission` 字段（agent.ts:193-205，`edit: {"*": "deny", plans/*.md: "allow"}`），注释明言「用户 / session 配置不得放松它，运行时重新追加，永远最后生效」——opencode 只用了可被用户规则覆盖的 `Permission.merge`。
+
+### 端到端代码路径
+
+1. 输入 → `bin/mimo` → `cli/cmd/tui.ts`（或 `run.ts`）
+2. server 收到 → `server/server.ts:94 listen` → Hono 路由 `routes/instance/session.ts:1089` `SessionPrompt.Service.use(svc.prompt)`
+3. 循环 → `session/prompt.ts:2482 prompt()` → `loop`（:4231）→ `runLoop`（:3131）
+4. LLM+工具 → `resolveTools`（:1080，含 actor 工具白名单）→ `handle.process`；fork 分支（:3613）重放 `inheritedMessages`
+5. 工具执行 → `tool/registry.ts` 分发；写工具经 `assertWriteAllowed`（`tool/external-directory.ts:89`）→ `memory-path-guard.ts`
+6. 结果回传 → `session/processor.ts` settle → bus → SSE（`routes/global.ts`）→ 客户端
+7. 输出 → TUI 渲染（含 goal 判定标记，`cli/cmd/tui/feature-plugins/sidebar/goal.tsx`）
+
+### 关键文件表
+
+| 路径 | 职责 |
+|---|---|
+| `packages/opencode/src/session/prompt.ts` | 主循环 + fork 分支 + goalGate（4828 行） |
+| `packages/opencode/src/session/checkpoint.ts` | checkpoint-writer 触发 / 进度 / settle |
+| `packages/opencode/src/session/checkpoint-paths.ts` | 四层记忆文件路径 |
+| `packages/opencode/src/session/checkpoint-templates.ts` | checkpoint / memory / notes 模板与分节预算 |
+| `packages/opencode/src/session/goal.ts` | /goal judge 模型实现 |
+| `packages/opencode/src/actor/spawn.ts` | ForkContext 冻结与 actor 生命周期 |
+| `packages/opencode/src/session/llm-request-prefix.ts` | 父请求前缀捕获（KV cache 对齐） |
+| `packages/opencode/src/tool/memory-path-guard.ts` | checkpoint-writer 写沙箱 |
+| `packages/opencode/src/agent/agent.ts` | build / plan / compose / checkpoint-writer 定义与 hardPermission |
+| `packages/opencode/src/tool/task.ts` + `task/task.sql.ts` | 任务树 SQLite + progress 日志 |
+
+## 7.4 它不适合什么
 
 - **短平快任务用户**：记忆与 checkpoint 体系在 5 分钟任务上是杀鸡用牛刀，多了几层文件与机制。
-- **对「fork 血缘」敏感的用户**：它继承 opencode 的架构，也继承 opencode 的迁移阵痛（Go→TS 切换影响上游，fork 需自行跟随）。
+- **对「fork 血缘」敏感的用户**：它继承 opencode 的架构，也继承 opencode 的迁移遗留（旧引擎包仍并存）；上游的变动需要自行跟随。
 - **偏好极简透明的用户**：四层记忆 + 子代理 + judge 模型，内部状态比 pi（第八章）复杂一个数量级，出问题时的排查面更大。
 - **不使用 MiMo 模型也不自配 key 的用户**：虽然兼容 75+ 提供商，但「模型与 agent 共进化」的独特价值主要在 MiMo 模型上兑现。
 
-## 7.6 快速上手
+## 7.5 快速上手
 
 ```bash
 # 安装：README 提供脚本（继承 opencode 的单二进制分发方式）
@@ -70,9 +126,9 @@ mimo /distill                                 # 沉淀经验为 skill
 mimo /voice                                   # 语音输入
 ```
 
-## 7.7 本章小结
+## 7.6 本章小结
 
-MiMo-Code 是全书中把「记忆系统」设计得最认真的一家。两个机制值得所有长程 agent 借鉴：把 checkpoint 做成独立子代理并共享 KV cache，用缓存经济学解决「落盘太贵」；以及四层记忆分工，长期意图、断点、笔记、日志各司其职，而不是一个 `CONTEXT.md` 大杂烩。fork 起家不丢人，解决别人没解决的真问题才是本事。
+MiMo-Code 是全书中把「记忆系统」设计得最认真的一家。两个机制值得所有长程 agent 借鉴：把 checkpoint 做成独立子代理并共享 KV cache（实相是 fork 时冻结父请求前缀、让子代理首请求与父请求逐字节相同以命中 prompt cache）；以及四层记忆分工，长期意图、断点、笔记、日志各司其职，而不是一个 `CONTEXT.md` 大杂烩。plan 模式的 hardPermission（用户配置也改不动它）则是安全上比 opencode 更进一步的地方。fork 起家不丢人，解决别人没解决的真问题才是本事。
 
 <div class="chap-meta">
 <b>下一章</b>第八章 · pi —— 四个内置工具的极简主义：<1000 token 的系统提示词

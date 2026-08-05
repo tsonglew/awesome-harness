@@ -3,7 +3,7 @@
 > 月之暗面（Moonshot AI）的终端编码代理：读改代码、执行 shell 命令、搜索文件、抓网页，自主规划下一步行动。国产 CLI 里把「开箱体验」做到极致的一个：单二进制、免 Node.js、视频输入、AI 原生 MCP 配置。
 
 <div class="chap-meta">
-<b>仓库</b> github.com/MoonshotAI/kimi-code · <b>作者</b> Moonshot AI（月之暗面） · <b>语言</b> TypeScript · <b>许可证</b> MIT · <b>stars</b> ≈ 6.0k（2026-08） · <b>前身</b> kimi-cli（Python 版，≈ 10.8k stars）
+<b>仓库</b> github.com/MoonshotAI/kimi-code · <b>作者</b> Moonshot AI（月之暗面） · <b>语言</b> TypeScript · <b>许可证</b> MIT · <b>stars</b> ≈ 6.0k（2026-08） · <b>前身</b> kimi-cli（Python 版，≈ 10.8k stars） · <b>源码分析基线</b> commit e357028
 </div>
 
 ## 6.1 项目概况
@@ -21,38 +21,134 @@ kimi-code 是 kimi-cli（Python 版）的下一代 CLI，安装时自动迁移�
 - **ACP 接入**：通过 Agent Client Protocol 嵌入 Zed / JetBrains 等 IDE，终端 agent 也能当 IDE 的引擎。
 - **`kimi -p` 单发模式**、262K 上下文、JSON streaming 输出。
 
-## 6.3 实现方式解剖
+## 6.3 源码解剖
 
-- **语言与形态**：TypeScript，单进程 CLI + TUI。没有 server/客户端分层，一个进程跑完所有事。
-- **Agent 循环**：标准的「规划 → 工具调用 → 反馈 → 调整」自主循环；流式输出，`-p` 单发模式输出 JSON 供脚本消费。
-- **工具系统**：核心工具（文件、shell、搜索、网页抓取）+ MCP 扩展（HTTP / stdio / OAuth 三种接入）。
-- **状态与迁移**：会话 / 配置本地存储，安装新版本时自动跨版本迁移；前身 kimi-cli 的存量数据无缝升级。
-- **模型支持**：Kimi 平台 OAuth（订阅）或 Moonshot Open Platform API key；兼容 OpenAI 系 API 的第三方提供商亦可配置。
-- **分发**：单二进制打包（免 Node 运行时），是它「开箱」体验的技术底座。
-
-## 6.4 端到端工作流
-
-以「照着录屏修 bug」为例：
+### 目录结构（pnpm monorepo）
 
 ```
-$ kimi                                             ← 启动 TUI
-你：/mcp-config                                    ← 对话式配置工具
-  → 「加一个能查我们 wiki 的工具」→ kimi 引导完成 MCP server 接入与认证
-你：把复现 bug 的录屏拖进终端，「照着这个视频修」
-kimi（coder 子代理）：
-  → 逐帧理解录屏里的操作 → 复现问题 → 定位代码 → 修改 → 跑测试
-  → hooks 在 git push 类命令前拦住：「确认推送？<y/n>」
-$ kimi -p "总结这个 repo 的 TODO"                  ← 单发模式
+apps/kimi-code/          CLI 二进制与 TUI（src/main.ts、cli/、tui/、native/ SEA 打包）
+packages/agent-core/     主 agent 引擎（loop、tools、session、permission、mcp、skill）
+packages/kosong/         LLM 抽象层（generate() 流式 API、消息/工具类型）
+packages/kaos/           执行环境抽象（文件/路径/进程）
+packages/node-sdk/       createKimiHarness（CLI 的宿主入口）
+packages/pi-tui/         TUI 差分渲染库（与 pi 的 tui 同源，被 kimi-code 复用）
+packages/transcript/、minidb/、migration-legacy/、oauth/、telemetry/
+packages/agent-core-v2/、kap-server/、klient/   实验性 v2 引擎
 ```
 
-## 6.5 它不适合什么
+一个有意思的血缘：`packages/pi-tui` 和 pi（第八章）的 TUI 是同一个库——终端 agent 的 TUI 渲染已经组件化了。
+
+### 入口与 Agent 循环
+
+入口链：`apps/kimi-code/src/main.ts:143 main()` → commander → `handleMainCommand`（main.ts:46）分流 `runPrompt`（print 模式）或 `runShell`（TUI 模式）→ `runShell`（`src/cli/run-shell.ts:39`）创建 `createKimiHarness`（node-sdk/src/sdk-rpc-client.ts:138）并 `tui.start()`。用户输入在 `apps/kimi-code/src/tui/kimi-tui.ts:1443`：
+
+```ts
+void session.prompt(sdkInput).catch((error: unknown) => {
+  const message = formatErrorMessage(error);
+  this.failSessionRequest(`Failed to send: ${message}`);
+});
+```
+
+`session.prompt` 进入 `packages/agent-core/src/agent/turn/index.ts:166 TurnFlow.prompt` → `launch` → `turnWorker`（:400）→ `runOneTurn`（:567）→ 核心循环 `loop/run-turn.ts:89 runTurn`：
+
+```ts
+while (true) {
+  signal.throwIfAborted();
+  if (maxSteps !== undefined && maxSteps > 0 && steps >= maxSteps) {
+    throw createMaxStepsExceededError(maxSteps);
+  }
+  steps += 1;
+  const stepResult = await executeLoopStep({ ... });
+}
+```
+
+模型调用封装为 `LLM` 接口（`loop/llm.ts`），由 `KosongLLM`（`agent/turn/kosong-llm.ts:69`）实现（走 kosong 包的 `generate()`，含完成预算、媒体降级重发）。工具编排：`loop/tool-call.ts:138 runToolCallBatch` → `prepareToolCall` → `ToolScheduler`（`loop/tool-scheduler.ts:24`，按资源访问冲突并行/排队，结果按 provider 顺序回传）。
+
+### 工具系统
+
+核心契约在 `loop/types.ts:157`：
+
+```ts
+export interface ExecutableTool<Input = unknown> extends Tool {
+  resolveExecution(input: Input): ToolExecution | Promise<ToolExecution>;
+}
+// RunnableToolExecution: accesses / display / approvalRule / matchesRule / execute
+```
+
+内置工具在 `tools/builtin/`：`shell/bash.ts` BashTool、`file/read/write/edit/glob/grep/read-media.ts`、`web/web-search|fetch-url.ts`、`state/todo-list.ts`、`collaboration/`（AskUserQuestion、agent-swarm）等。组装与分发在 `agent/tool/index.ts`：`builtinTools: Map<string, BuiltinTool>`（:49）、`mcpTools: Map<string, McpToolEntry>`（:52）、`loopTools` getter（:956）按 progressive disclosure 合并内置 + MCP；MCP 工具命名 `mcp__<server>__<tool>`（`mcp/tool-naming.ts`）。
+
+### 权限与 hooks
+
+`PermissionManager.beforeToolCall`（`agent/permission/index.ts:96`）遍历策略集，其中 `PreToolCallHookPermissionPolicy`（`policies/pre-tool-call-hook.ts:10`）触发 `PreToolUse` 生命周期 hook：
+
+```ts
+const hookResult = await this.agent.hooks?.triggerBlock('PreToolUse', {
+  matcherValue: context.toolCall.name,
+  signal: context.signal,
+  inputData: { toolName: context.toolCall.name, toolInput: ..., toolCallId: ... },
+});
+```
+
+触发点：`loop/tool-call.ts:291 prepareToolCall` 里先跑 `runPrepareToolExecutionHook`（:412，可改参/阻断），再 `runAuthorizeToolExecutionHook`（:469）。其他策略：`fallback-ask.ts`、`yolo-mode-approve.ts`、`plan-mode-*`、`user-configured-rules.ts`；模式由 `PermissionManager.mode` 控制（manual / auto / yolo）。「hooks 门控危险调用」在代码里就是这个：权限判断本身是一个策略插槽，hooks 是其中的一个实现。
+
+### 会话与状态
+
+`config/path.ts:5` 的 `resolveKimiHome()` → `KIMI_CODE_HOME` 或 `~/.kimi-code`；配置为 `config.toml`。迁移：`config/migrations.ts` 用 marker 文件 `<home>/migrations-effort.json` 记录已执行过的迁移；`packages/migration-legacy/` 负责把旧 `~/.kimi/`（kimi-cli）迁入 `~/.kimi-code/`。会话存储：`session/store/session-store.ts:75` 的 `sessionsDir = join(homeDir, 'sessions')`，每个会话在 `sessions/<workdir-key>/<id>/` 下，`state.json` 记状态，每 agent 子目录一份 `wire.jsonl`（:588/688）。
+
+### 独特机制：视频输入、/mcp-config、SEA 打包
+
+- **视频输入没有 ffmpeg 抽帧**。`tools/support/video-delivery.ts:78 deliverVideoContent`：优先走 provider 的视频上传通道（`ms://<id>` 引用），失败回退 base64 `data:` 内联：
+
+```ts
+return {
+  type: 'video_url',
+  videoUrl: { url: `data:${input.mimeType};base64,${base64}` },
+};
+```
+
+`ReadMediaFile`（`tools/builtin/file/read-media.ts:301`）与 turn 级媒体解析（`runOneTurn` 的 `resolvePromptMedia`）共用这条通道。模型得能直接消费视频——这也是它绑定 Kimi 模型家族的原因。
+
+- **`/mcp-config` 不是命令代码，是一个对话式 skill**：`packages/agent-core/src/skill/builtin/mcp-config.md`（元数据 `disableModelInvocation: true`），由模型按 skill 里的流程执行登录/编辑 `mcp.json` 三步。这解释了它为什么「像聊天一样」。
+
+- **单二进制是 Node SEA**（Single Executable Application），不是 pkg：`apps/kimi-code/scripts/native/{01-bundle,02-sea-blob,03-inject,04-sign,05-verify}.mjs` 五步流水线，`build.mjs` 要求 Node ≥24.15；minidb 的 text-build worker 作为 SEA worker 注入。
+
+### 端到端代码路径
+
+1. 输入：`kimi-tui.ts:1443 session.prompt`（print 模式为 `cli/run-prompt.ts:647`）
+2. 入队：`session/index.ts` → `agent/turn/index.ts:166 TurnFlow.prompt` → `launch`
+3. 循环：`turn/index.ts:400 turnWorker` → :567 `runOneTurn` → `loop/run-turn.ts:89 runTurn`（while true）
+4. 模型调用：`loop/turn-step.ts:79 executeLoopStep` → `KosongLLM.stream` → kosong `generate()`
+5. 工具执行：`loop/tool-call.ts:138 runToolCallBatch` → :291 `prepareToolCall`（hook + 权限）→ `ToolScheduler` → `execution.execute(ctx)`
+6. 回传：`tool-call.ts` finalize → `dispatchEvent({type:'tool.result'})`（:167-171），结果入 context
+7. 输出：`apps/kimi-code/src/tui/controllers/streaming-ui.ts`；print 模式 `run-prompt.ts:468` 的 `PromptJsonWriter/PromptTranscriptWriter`
+
+### 关键文件表
+
+| 路径 | 职责 |
+|---|---|
+| `apps/kimi-code/src/main.ts` | 进程入口 / commander 分流 |
+| `apps/kimi-code/src/cli/run-shell.ts` / `run-prompt.ts` | TUI 模式 / headless 模式宿主 |
+| `packages/agent-core/src/loop/run-turn.ts` | turn 级循环（收敛 / 步数上限） |
+| `packages/agent-core/src/loop/turn-step.ts` | 单步（provider 调用 + 重试 + 降级） |
+| `packages/agent-core/src/loop/tool-call.ts` | 工具调用全流程（hook / 权限 / 调度 / 结果） |
+| `packages/agent-core/src/agent/permission/` | PermissionManager + 策略集 |
+| `packages/agent-core/src/agent/tool/index.ts` | 内置 + MCP 工具表、loopTools |
+| `packages/agent-core/src/tools/builtin/` | 内置工具（Bash / Read / Write / Edit / …） |
+| `packages/agent-core/src/mcp/` | MCP 客户端与工具命名 |
+| `packages/agent-core/src/config/path.ts` / `migrations.ts` | home / config 路径与迁移 |
+| `packages/agent-core/src/session/store/session-store.ts` | 会话目录 / state.json / wire.jsonl |
+| `packages/agent-core/src/tools/support/video-delivery.ts` | 视频上传 / 内联递送 |
+| `packages/agent-core/src/skill/builtin/mcp-config.md` | /mcp-config 对话式 skill |
+| `apps/kimi-code/scripts/native/build.mjs` | SEA 打包 |
+
+## 6.4 它不适合什么
 
 - **非 Kimi 生态的深度用户**：虽然兼容 OpenAI 系 API，但订阅登录、长上下文优化都围绕 Kimi 模型展开。如果你压根不用 Kimi，视频输入的优势还在，但整体契合度打折。
 - **需要 GUI / Web 界面的用户**：它是纯终端工具。
 - **希望「完全自主放权」的用户**：hooks 门控是「拦一下」，不是「沙箱隔离」。无人值守全自动的场景，codex 的沙箱模式更对口。
 - **企业安全审计场景**：权限模型是钩子式而非沙箱式，缺少 codex 那样的环境隔离背书。
 
-## 6.6 快速上手
+## 6.5 快速上手
 
 ```bash
 # 安装脚本见 README（单二进制，免 Node.js）
@@ -62,9 +158,9 @@ kimi /mcp-config                              # 对话式配置 MCP 工具
 # 登录：Kimi 账号 OAuth，或配置 Moonshot Open Platform API key
 ```
 
-## 6.7 本章小结
+## 6.6 本章小结
 
-kimi-code 的启示：终端的体验天花板还没到顶。别家在比沙箱、比并行的时候，它在比「输入的另一端」，把视频拖进终端、用自然语言配 MCP，都是在降低「把任务说清楚」的成本。单二进制分发（免 Node）则是它给国产 CLI 的分发体验立的标杆。
+kimi-code 的启示：终端的体验天花板还没到顶。别家在比沙箱、比并行的时候，它在比「输入的另一端」，把视频拖进终端、用自然语言配 MCP，都是在降低「把任务说清楚」的成本。源码里最有信息量的三个点：视频输入没有抽帧预处理，靠的是 provider 视频通道（这也解释了它为什么深度绑定 Kimi 模型）；`/mcp-config` 是 skill 不是命令（「AI 原生配置」= 把配置流程写进提示词）；单二进制是 Node SEA 五步流水线打包的。它和 pi 共享同一个 TUI 库这件事，则是「harness 组件化」的又一块拼图。
 
 <div class="chap-meta">
 <b>下一章</b>第七章 · MiMo-Code —— opencode 的深度 fork：KV-cache checkpoint 与四层持久记忆

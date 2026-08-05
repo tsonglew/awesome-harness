@@ -3,7 +3,7 @@
 > 开源的终端 AI 编码 agent，Claude Code 的供应商中立平替。它的杀手锏是 client/server 架构：一个本地 server 管 AI、文件与状态，TUI、桌面 App、浏览器、IDE 都能连上它。
 
 <div class="chap-meta">
-<b>仓库</b> github.com/sst/opencode（现归属 anomalyco/opencode） · <b>作者</b> SST / Anomaly 团队（最早为 opencode-ai） · <b>语言</b> Go → TypeScript（迁移中） · <b>许可证</b> MIT · <b>stars</b> ≈ 190k（2026-08）
+<b>仓库</b> github.com/sst/opencode（现归属 anomalyco/opencode） · <b>作者</b> SST / Anomaly 团队（最早为 opencode-ai） · <b>语言</b> TypeScript（Go→TS 迁移已完成） · <b>许可证</b> MIT · <b>stars</b> ≈ 190k（2026-08） · <b>源码分析基线</b> commit 2f17fc9
 </div>
 
 ## 5.1 项目概况
@@ -21,36 +21,98 @@ opencode 是开源社区「不想被单一厂商绑定的 Claude Code 替代品�
 - **headless 模式**：`opencode run` 无头执行，供 CI / 脚本调用。
 - **75+ 模型提供商**：Anthropic、OpenAI、Google、Bedrock，以及 Ollama / LM Studio / vLLM 等本地模型，通过 openai-compatible 协议全兼容。
 
-## 5.3 实现方式解剖
+## 5.3 源码解剖
 
-- **单二进制 CLI**：一条命令装完，无运行时依赖。
-- **TUI 与语言**：TUI 原用 Go（Bubble Tea 框架，vim 风格键位），正在整体迁移至 TypeScript monorepo（bun + turbo）。一次罕见的主力语言切换，动因是复用前端生态、加快迭代。
-- **模型层**：Vercel AI SDK + models.dev 目录。AI SDK 把各家的 API 方言统一成一个接口，models.dev 提供模型元数据目录。「加一个新模型」变成改一行配置。
-- **扩展体系**：插件（plugins）、agent 定义、skills（markdown frontmatter 声明式技能）。用 Markdown 定义能力的思路与 Claude Code 系一致。
-- **状态**：SQLite 存会话，支持多会话并行（可在多个分支/任务间切换）。
-
-## 5.4 端到端工作流
+### 目录结构（Go→TS 迁移已完成，全仓 0 个 Go 文件）
 
 ```
-$ opencode                                        ← 启动 TUI
-你：看看这个 repo 的架构，然后给 auth 模块加个 JWT 刷新
-opencode（build agent）：
-  → 读 AGENTS.md 项目规则 → LSP 定位 auth 模块 → 搜索相关调用
-  → 展示计划 → 你批准 → 修改文件 → 运行测试 → 汇报
-你：Tab 切到 plan 模式问「如果改用 session 方案呢？」
-  → plan agent 只读对比 → 出方案 → 不落盘，等你决定
-$ opencode run "跑一下所有 lint 并修掉"           ← headless 模式
-$ opencode --continue                             ← 恢复上次会话（SQLite 里）
+packages/opencode/            新引擎：server/session/tool/permission/agent 全部在此
+packages/core/                SQLite 数据库 + V1 session
+packages/server/              旧 server，现被新 server 当中间件库引用（cors/location/pty）
+packages/llm/                 provider 包装
+packages/sdk/                 openapi 生成的客户端
+packages/tui/、packages/app/、packages/web/、packages/cli/   界面与命令壳
 ```
 
-## 5.5 它不适合什么
+### 入口与 Agent 循环
 
-- **需要「一套架构吃十年」的企业**：正在从 Go 迁到 TypeScript，主力语言切换期意味着 API 和生态可能变。喜欢稳定的团队可以等迁移尘埃落定。
+CLI 入口 `packages/cli/src/index.ts:1`；TUI 走 `packages/opencode/src/cli/cmd/tui.ts` → worker.ts。循环在 `packages/opencode/src/session/prompt.ts:1081`：
+
+```ts
+const runLoop: (sessionID: SessionID) => Effect.Effect<SessionV1.WithParts> = Effect.fn("SessionPrompt.run")(
+  function* (sessionID: SessionID) {
+    const ctx = yield* InstanceState.context
+    let structured: unknown
+    let step = 0
+    const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
+
+    while (true) {
+      yield* status.set(sessionID, { type: "busy" })
+      // ... 每步经 processor.create 拿 Handle，handle.process 发起一次 LLM 流式请求
+```
+
+每步的返回值是 `"stop" | "compact" | "continue"`，决定循环是否续步。整个引擎跑在 Effect 上（Effect-TS 的依赖注入与结构化并发贯穿全仓）。
+
+### 工具系统
+
+工具定义即 Effect Schema（`tool/tool.ts:55-66`）：
+
+```ts
+export interface Def<Parameters, M> {
+  id: string
+  description: string
+  parameters: Parameters
+  jsonSchema?: JSONSchema7
+  execute(args: ..., ctx: Context): Effect.Effect<ExecuteResult<M>>
+}
+```
+
+内置工具注册在 `tool/registry.ts:220-235`（invalid / shell / read / glob / grep / edit / write / task / fetch / todo / search / skill / patch / question / lsp / plan / execute）。执行分发在 `session/tools.ts:81-130`：先触发 `plugin.trigger("tool.execute.before")` 钩子再执行，结果走 `completeToolCall`。bash 实现在 `tool/shell.ts:484`（spawner.spawn）。
+
+### 权限系统与 build/plan 双 agent
+
+`permission/index.ts:28` 的 `evaluate(permission, pattern, ...rulesets)` 对 allow/deny/ask 规则集做通配符匹配；未决时 `Service.check` 触发 Question 问用户。build/plan 双 agent 是内建 agent + 权限 ruleset 的组合（`agent/agent.ts:141-181`）：plan 的 ruleset 把 `edit` 对 `*` deny、只放行 `plans/*.md`，并允许 `plan_exit` 工具；`tool/plan.ts` 的 `plan_exit` 执行时用 Question 问用户是否切到 build agent，然后注入一条 `agent: "build"` 的 user 消息继续跑。切换 agent 本质是「注入一条带 agent 标记的消息」。
+
+### 会话与状态
+
+表定义在 `packages/core/src/session/sql.ts`（`SessionTable` :22 含 revert/permission 列、`MessageTable` :68、`PartTable` :82，JSON 列 + drizzle sqlite）。retry 在 `session/retry.ts:176`（指数退避 policy）；revert 在 `session/revert.ts:38`，依赖 `snapshot/index.ts:67`——每个工作树在 `<data>/snapshot/<project>/<hash>` 下建一个影子 git 仓库，revert = 恢复快照补丁。这是「会话级回滚」的另一种实现（对比 CodePilot 的内存快照栈）。
+
+### client/server 怎么落地
+
+TUI 通过 RPC（`cli/cmd/tui.ts:22` `createWorkerFetch`）把 fetch/EventSource 桥接到 worker 内的进程内 `Server.listen()`（`cli/tui/worker.ts:42`）；独立部署用 `opencode serve`。多客户端：SDK 的 `createOpencodeClient` 给请求加 `x-opencode-directory` 头，server 按目录经 workspace-routing middleware 路由到对应实例；事件流是 SSE（`GET /event`），pty 走 WebSocket；ACP 在进程内基于 SDK 实现（`acp/service.ts`）。
+
+### 端到端代码路径
+
+1. TUI 输入 → `cli/cmd/tui.ts` → RPC fetch → `cli/tui/worker.ts:42` `Server.Default().app.fetch`
+2. server 收到 → `server/server.ts:41` `HttpApiApp.webHandler`
+3. 路由 → `routes/instance/httpapi/handlers/session.ts:293` `SessionHttpApi.prompt` → `promptSvc.prompt`
+4. 循环 → `session/prompt.ts:1052` `prompt()` → `createUserMessage` → `loop()`（:1343）→ `runLoop`（:1081）
+5. LLM+工具 → `handle.process`（:1242）→ `SessionTools.resolve` 包装 execute → `tool/registry.ts` 分发 → `tool/shell.ts` / `read.ts` / `edit.ts`
+6. 结果回传 → `session/processor.ts:123` `settleToolCall` → 续跑下一轮；消息经 `sessions.updateMessage` 持久化
+7. 输出 → EventV2Bridge → SSE `/event` → SDK `subscribe`（`sdk.gen.ts:1149` `get.sse`）→ `cli/cmd/run.ts:697` 消费循环打印
+
+### 关键文件表
+
+| 路径 | 职责 |
+|---|---|
+| `packages/opencode/src/session/prompt.ts` | agent 主循环（runLoop / loop / prompt） |
+| `packages/opencode/src/session/processor.ts` | 流式工具调用编排（toolcalls 状态机） |
+| `packages/opencode/src/tool/registry.ts` | 工具注册表（内置 + 插件 + MCP） |
+| `packages/opencode/src/tool/tool.ts` | Tool.Def 定义与参数解码包装 |
+| `packages/opencode/src/permission/index.ts` | allow / deny / ask 规则求值 |
+| `packages/opencode/src/agent/agent.ts` | build / plan 等内建 agent 与权限 |
+| `packages/core/src/session/sql.ts` | session / message / part 表 |
+| `packages/opencode/src/server/server.ts` | effect HTTP server 入口 |
+| `packages/opencode/src/acp/service.ts` | ACP（AgentClientProtocol）服务 |
+
+## 5.4 它不适合什么
+
+- **需要「一套架构吃十年」的企业**：Go→TS 迁移已完成，但旧引擎包（packages/core、packages/server）仍与新引擎并存，处于「双引擎过渡期」，迁移遗留的兼容层仍会存在一段时间。
 - **重度依赖 GUI 的用户**：桌面 App 仍是 beta，主力界面是终端 TUI。
 - **追求「开箱即出活」的用户**：模型需要自己配（它不自带任何模型订阅），本地模型则要求你有 Ollama / vLLM 等环境。
 - **与 codex 相比**：没有 codex 那样严格的沙箱与全自动断网模式。它的权限模型是 allow/deny 审批式，而非环境隔离式。
 
-## 5.6 快速上手
+## 5.5 快速上手
 
 ```bash
 # 官方安装脚本（或 Homebrew / npm）
@@ -61,9 +123,9 @@ opencode --continue               # 恢复会话
 # 模型配置：~/.config/opencode/ 或项目内 opencode.json
 ```
 
-## 5.7 本章小结
+## 5.6 本章小结
 
-opencode 给行业的关键词是解耦：把模型、工具、状态与界面分开，一个 server 喂四个客户端；把模型供应商从架构里抽掉，让本地模型和云端模型同权。它的 star 数说明「Claude Code 的平替」是真实需求，client/server 架构则是它面对多端需求给出的答案。另外，MiMo-Code（第七章）fork 自它，opencode 是开源 harness 里被「再创作」最多的一块土壤。
+opencode 给行业的关键词是解耦：把模型、工具、状态与界面分开，一个 server 喂四个客户端；把模型供应商从架构里抽掉，让本地模型和云端模型同权。源码里最有信息量的细节是「plan 模式」的实现：它不是一个独立引擎，而是权限 ruleset（`edit: * deny` + `plan_exit` 工具）加一条「切回 build」的消息注入。权限即配置，agent 即消息——这套极简模型让它 190k stars 之后还能保持「加新能力 = 注册新工具」。另外，MiMo-Code（第七章）fork 自它，opencode 是开源 harness 里被「再创作」最多的一块土壤。
 
 <div class="chap-meta">
 <b>下一章</b>第六章 · kimi-code —— 单二进制国产 CLI：视频输入与 AI 原生 MCP 配置

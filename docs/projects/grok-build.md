@@ -3,7 +3,7 @@
 > xAI 开源的终端编码 agent harness：全屏、鼠标交互的 TUI，可以交互运行、headless 运行，或经 ACP 嵌入 IDE。它是第一家把完整 harness 全量开源的头部厂商，TUI、运行时、工具、沙箱、扩展系统全部公开。
 
 <div class="chap-meta">
-<b>仓库</b> github.com/xai-org/grok-build · <b>作者</b> xAI · <b>语言</b> Rust · <b>许可证</b> Apache-2.0（公开树为只读快照，外部不接受 PR） · <b>stars</b> ≈ 24.2k（2026-08）
+<b>仓库</b> github.com/xai-org/grok-build · <b>作者</b> xAI · <b>语言</b> Rust · <b>许可证</b> Apache-2.0（公开树为只读快照，外部不接受 PR） · <b>stars</b> ≈ 24.2k（2026-08） · <b>源码分析基线</b> commit ed6d543
 </div>
 
 ## 4.1 项目概况
@@ -21,49 +21,115 @@ grok-build 于 2026 年 7 月开源，是 xAI 对终端编码 agent 的完整回
 - **ACP 实现**：`grok agent stdio` 走 Agent Client Protocol，可嵌入 Zed / JetBrains 等 IDE。
 - **有状态会话**：`-s`（保存）、`-r`（恢复）、`-c`（继续）；另有沙箱机制。
 
-## 4.3 实现方式解剖
+## 4.3 源码解剖
 
-- **Rust crate workspace**，职责拆得很干净：
+### 目录结构（crates/codegen 下核心 crate）
 
-| crate | 职责 |
+```
+xai-grok-agent          agent 定义 / 构建 / AGENTS.md 发现
+xai-grok-shell          agent 主实现（agent/、session/）
+xai-grok-sampler        模型流式客户端
+xai-grok-tools          工具实现
+xai-grok-workspace      工作区 / 权限
+xai-grok-sandbox        沙箱
+xai-fast-worktree       CoW worktree 隔离
+xai-grok-mcp、xai-grok-memory、xai-grok-hooks、xai-grok-subagent-resolution
+xai-grok-pager + pager-bin   TUI 与二进制入口
+crates/common/          xai-tool-runtime、xai-tool-types
+```
+
+### 入口与 Agent 循环
+
+入口 `xai-grok-pager-bin/src/main.rs:1822 fn main` → `run_stdio_agent`（`xai-grok-shell/src/agent/app.rs:277`，ACP 协议子进程）。会话事件循环 `run_session`（`session/acp_session_impl/run_loop.rs:120`），主体是 `tokio::select!`（:259），收到 `SessionCommand::Prompt`（:597）→ `handle_prompt`（`turn.rs:241`）进入回合循环 `turn.rs:1993`：
+
+```rust
+loop {
+    let request = self.chat_state_handle.build_request(
+        effective_tools, memory_reminder, self.memory.is_enabled(), ...)  // 上下文拼接
+        .await.expect("chat state actor should be alive");
+    let (response, latency) = match self.run_turn_via_sampler(request.clone()).await { ... };
+    // ...
+    let execute_tool_calls_result = self.execute_tool_calls(tool_call_responses).await;  // 工具执行
+}
+```
+
+模型调用 `run_turn_via_sampler`（sampler_turn.rs:1142）→ `SamplerHandle::submit_and_collect`（sampler/src/handle.rs:113，SSE 流，client.rs 按 ApiBackend 分派 `conversation_stream`）。
+
+### 工具系统
+
+不用宏，纯 trait 声明：`xai_tool_runtime::Tool`（crates/common/xai-tool-runtime/src/tool.rs:36），实现例 `grok_build/search_replace/mod.rs:852 impl Tool for SearchReplaceTool`（`id()` / `description()` / `capabilities()` / `async fn run`）。执行链：`tool_calls.rs:355 execute_tool_calls` → :403 `execute_tool_calls_batch` → :895 `prepare_tool_call`（解析 / plan gate / 钩子 / 权限）→ `tool_dispatch.rs:14 dispatch_tool` → `xai-grok-workspace` 的 `workspace_ops.rs:1522 call_tool`。
+
+核心工具在 `xai-grok-tools/src/implementations/grok_build/`：`bash`（pty 会话）、`read_file`、`grep`、`search_replace`（编辑）、`list_dir`、`web_search/web_fetch`；另有与 codex / opencode 兼容的工具集。
+
+### 权限与 Plan Mode
+
+`PermissionMode`（xai-grok-agent/src/config.rs:984）：`Default / AcceptEdits / Auto / DontAsk / BypassPermissions / Plan`。权限判定在 `xai-grok-workspace/src/permission/manager.rs:933 request` → Decision；Auto 模式 = allowlist（`permission/auto_mode.rs:1103`）+ LLM 分类器（`sampler_turn.rs:527 wire_permission_auto_llm_classifier`）。
+
+Plan Mode 是硬性的编辑闸门（`tool_calls.rs:237 plan_mode_edit_gate`）：
+
+```rust
+if !tracker.is_active() { return PlanEditGate::Allow; }
+match access_kind {
+    AccessKind::Edit(path) if !tracker.should_auto_approve_edit(Path::new(path)) =>
+        PlanEditGate::RejectNonPlanFile, ...
+```
+
+退出计划模式需要审批：`request_plan_approval`（tool_calls.rs:1537）向客户端发 `x.ai/exit_plan_mode` 反向扩展请求；计划状态在 `session/plan_mode.rs:52 PlanModeTracker`。
+
+沙箱在 `xai-grok-sandbox` crate：`child_net.rs:62 build_namespace_lockdown_filter`（seccomp BPF）、文件拒绝（`deny/glob.rs`）、网络策略（`network_policy.rs` 站点黑白名单），并检测是否已在 bwrap 内。
+
+### 会话与状态
+
+`session/chat_persistence.rs` 的 `ChannelChatPersistence` 把每条 `ConversationItem` 经 channel 写 `~/.grok/sessions/<id>/*.jsonl`（`JsonlStorageAdapter`，persistence.rs:17/402），还会归档云端（`session_registry_client`，带 `restorable_turn_number`）；记忆存 SQLite（xai-grok-memory/storage.rs:110 `index.sqlite`，MMR 检索 + dream 整理）。resume：`session/worktree.rs:162 resume_session_in_worktree`，本地 JSONL 重放或云端还原。
+
+### 独特机制：worktree 与 Claude Code 兼容
+
+**CoW worktree**：`xai-fast-worktree` crate（lib.rs 头注释：`git worktree add --no-checkout` + 并行 CoW 克隆 + BTRFS 快照 + SQLite 元数据）。会话级用 `session/worktree.rs:35 create_worktree_for_resume`；子代理级在 `agent/subagent/handle_request.rs:302`：
+
+```rust
+let mut builder = xai_fast_worktree::WorktreeBuilder::new(&source_clone, &dest)
+    .working_tree_mode(xai_fast_worktree::WorkingTreeMode::PreserveWorkingTree)
+    .creation_mode(creation_mode)
+    .worktree_kind(xai_fast_worktree::WorktreeKind::Subagent)...
+```
+
+**Claude Code 兼容**：`xai-grok-agent/src/prompt/agents_md.rs:150 read_agents_config_with_paths` 沿 git 根链发现 `AGENTS.md / CLAUDE.md / .claude/CLAUDE.md / .claude/agents|rules`（文件名表在 `xai-grok-tools/src/types/compat.rs:401 agent_filenames`）；还读 `.claude/settings.json` 的权限配置（permission/claude_settings.rs）与 `.mcp.json`。
+
+### 端到端代码路径
+
+1. 用户输入：`main`（pager-bin:1822）→ `run_stdio_agent`（app.rs:277）→ ACP `prompt`（acp_agent.rs:939）→ `SessionCommand::Prompt`（run_loop.rs:597）
+2. 会话循环：`run_session`（run_loop.rs:120）`tokio::select!`（:259）
+3. 回合循环：`handle_prompt`（turn.rs:241）→ `loop`（turn.rs:1993）
+4. 上下文拼接：`chat_state_handle.build_request`（turn.rs:2129）；工具 schema：`prepare_tool_definitions`（sampler_turn.rs:128）
+5. 模型调用：`run_turn_via_sampler`（sampler_turn.rs:1142）→ `submit_and_collect`（sampler/handle.rs:113）
+6. 工具执行：`execute_tool_calls`（tool_calls.rs:355）→ `prepare_tool_call`（:895，plan gate :1049 / pre_tool_use hooks :1102 / 权限 :1246）→ `dispatch_tool`（tool_dispatch.rs:14）→ `call_tool`（workspace_ops.rs:1522）→ `Tool::run`
+7. 结果回传：工具结果作为 `ToolCallResult` 写回 chat state → 循环续跑直至无工具调用 → `TurnOutcome` → 客户端流式输出
+
+### 关键文件表
+
+| 路径 | 职责 |
 |---|---|
-| `xai-grok-pager-bin` | 组合根（可执行入口） |
-| `xai-grok-pager` | TUI 层（全屏界面、diff 渲染） |
-| `xai-grok-shell` | agent 运行时（leader / stdio / headless 三个入口） |
-| `xai-grok-tools` | 工具实现 |
-| `xai-grok-workspace` | 文件系统 / VCS / checkpoint |
-| 另有 config / MCP / sandbox 等 crate | 配置、MCP 客户端、沙箱 |
+| `crates/codegen/xai-grok-pager-bin/src/main.rs` | 二进制入口 |
+| `crates/codegen/xai-grok-shell/src/agent/app.rs` | stdio / headless / leader 启动 |
+| `crates/codegen/xai-grok-shell/src/session/acp_session_impl/run_loop.rs` | 会话事件循环 |
+| `crates/codegen/xai-grok-shell/src/session/acp_session_impl/turn.rs` | 回合循环 / handle_prompt |
+| `crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs` | 工具执行 / plan gate / 审批 |
+| `crates/codegen/xai-grok-tools/src/implementations/grok_build/` | bash / grep / read / search_replace 等工具 |
+| `crates/codegen/xai-grok-workspace/src/permission/` | 权限管理器 / auto-mode / 分类器 |
+| `crates/codegen/xai-grok-sandbox/src` | seccomp / 网络 / 文件沙箱 |
+| `crates/codegen/xai-fast-worktree/src` | CoW worktree 隔离 |
+| `crates/codegen/xai-grok-agent/src/prompt/agents_md.rs` | AGENTS.md / CLAUDE.md 发现 |
+| `crates/codegen/xai-grok-shell/src/session/{worktree,persistence}.rs` | resume worktree / 会话落盘 |
+| `crates/codegen/xai-grok-sampler/src` | 模型流式客户端 |
 
-- **借鉴与移植**：部分工具直接移植自 openai/codex 与 sst/opencode 的实现。第一章 1.4 节说的开源沙盒效应，这里是最直接的证据。
-- **构建链**：固定 Rust toolchain + DotSlash + protoc；官方支持 macOS/Linux，Windows 为 best-effort。
-- **认证与模型**：浏览器登录（SuperGrok / X Premium+ 订阅）或 `XAI_API_KEY`；`~/.grok/config.toml` 可配置自定义模型，支持 OpenAI Chat Completions / Responses 与 Anthropic Messages 协议，可指向本地 Ollama。
-- **Mermaid 内嵌**：workspace 中 vendor 了 Mermaid，用于在对话里渲染架构图等可视化内容。
-
-## 4.4 端到端工作流
-
-以「并行处理两个独立功能 + 计划先行」为例：
-
-```
-$ grok                                             ← 进入全屏 TUI
-你：给支付模块加退款，给通知模块加邮件模板；先给我看计划
-grok：Plan Mode 下生成两份计划（只读，未改任何文件）
-你：批准计划
-grok：为两个任务各开一个 subagent（各自独立 worktree）
-  → subagent A：支付模块 + 退款（读 CLAUDE.md 的项目规范）
-  → subagent B：通知模块 + 邮件模板（读 .claude/skills 里的模板 skill）
-  → 完成后各自跑测试 → 汇报 diff → 合并 worktree
-$ grok -p -s task.json "只做第一步"                ← headless 供 CI/脚本调用
-$ grok agent stdio                                  ← 作为 ACP 服务嵌入 IDE
-```
-
-## 4.5 它不适合什么
+## 4.4 它不适合什么
 
 - **不接受外部贡献**：公开树是只读快照，想改代码的开发者只能 fork。它更像展示品，而不是社区项目。
 - **Windows 用户**：best-effort 支持，主战场是 macOS/Linux。
 - **不想用 xAI 生态、也不愿配第三方模型的用户**：虽然支持自定义模型（含 Ollama），但开箱体验绑定 SuperGrok 订阅。
 - **纯 CLI 极简主义者**：全屏 TUI 是它的卖点，也是它的重量。在 SSH 会话、弱终端里体验打折。
 
-## 4.6 快速上手
+## 4.5 快速上手
 
 ```bash
 # 安装：仓库 README 提供安装方式（macOS/Linux；构建需要 Rust 工具链 + protoc）
@@ -74,9 +140,9 @@ grok agent stdio                      # ACP 模式，供 IDE 接入
 grok -r                               # 恢复上次会话
 ```
 
-## 4.7 本章小结
+## 4.6 本章小结
 
-grok-build 证明终端 agent 的界面可以更激进，全屏 TUI 让它几乎是「终端里的 IDE」。但对本书来说，它更重要的贡献是兼容策略：不另起炉灶，而是把 Claude Code 的生态文件格式全部吃掉。先发者的文件格式成了事实标准之后，后来者的最优解就是兼容，而不是发明第八种目录结构。
+grok-build 证明终端 agent 的界面可以更激进，全屏 TUI 让它几乎是「终端里的 IDE」。但对本书来说，它更重要的贡献是兼容策略：不另起炉灶，而是把 Claude Code 的生态文件格式全部吃掉。源码里两处值得注意：一是 plan gate 写在工具执行链最前面（`plan_mode_edit_gate`），编辑类访问在源头被拒，不是靠模型自觉；二是 CoW worktree（xai-fast-worktree）把「子代理隔离」做成了正经基础设施，BTRFS 快照都上了。先发者的文件格式成了事实标准之后，后来者的最优解就是兼容，而不是发明第八种目录结构。
 
 <div class="chap-meta">
 <b>下一章</b>第五章 · opencode —— 终端 TUI + 桌面 App，client/server 架构的 Claude Code 开源平替

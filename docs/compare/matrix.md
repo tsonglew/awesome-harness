@@ -11,7 +11,7 @@
 | **opencode** | Go → TS | TUI + 桌面 App | 75+ 提供商 | ● | ● allow/deny | ● SQLite resume/revert | ◐ build/plan 双 agent | client/server 多客户端 |
 | **kimi-code** | TypeScript | TUI | Kimi + OpenAI 兼容 | ● | ◐ hooks 门控 | ◐ 会话持久化迁移 | ◐ coder/explore/plan 子代理 | 视频输入 + AI 原生 MCP 配置 |
 | **MiMo-Code** | TypeScript | TUI | MiMo + 75+ 兼容 | ● | ● opencode 系 | ● 四层记忆+KV-cache checkpoint | ● on-demand 子代理 | 200+ 步长程任务稳定 |
-| **pi** | TypeScript | TUI | 20+ 提供商（pi-ai） | ○ | ○ 无（可选容器隔离） | ● 会话树 fork/compact | ○ 无（刻意） | 4 工具极简 + <1000 token |
+| **pi** | TypeScript | TUI | 40+ 提供商（pi-ai） | ○ | ○ 无（可选容器隔离） | ● 会话树 fork/compact | ○ 无（刻意） | 4 工具极简 + <1000 token |
 | **CodePilot** | TypeScript | 桌面 GUI | 17+ 提供商 | ● | ◐ 按需（Claude Code 引擎） | ● checkpoint 回滚 | ○ | IM 远程遥控 + 双引擎 |
 | **deepchat** | TypeScript | 桌面 GUI | 数十家提供商 | ● | ○ | ● tape 会话恢复 | ○ | ACP 编码 agent 集成 |
 | **Kun** | TypeScript | GUI + TUI | 多厂商 + 自托管 | ● | ● 沙箱+审批 | ● 压缩/fork/恢复 | ◐ Agent Graph 委派 | 六步工作流 + 依赖图 |
