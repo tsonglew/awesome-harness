@@ -116,33 +116,18 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
 
+  head: [
+    ['meta', { name: 'theme-color', content: '#0b0f14' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/awesome-harness/favicon.svg' }],
+  ],
+
   locales: {
     root: {
       label: '简体中文',
       lang: 'zh-CN',
       title: 'Agent Harness 全景',
       description: '十家开源 Agent Harness 的功能与实现方式研究 —— CodePilot、codex、deepchat、grok-build、kimi-code、Kun、MiMo-Code、multica、opencode、pi-mono',
-    },
-    en: {
-      label: 'English',
-      lang: 'en-US',
-      title: 'Agent Harness Panorama',
-      description: 'A source-level study of 10 open-source agent harnesses — CodePilot, codex, deepchat, grok-build, kimi-code, Kun, MiMo-Code, multica, opencode, pi-mono',
-    },
-  },
-
-  head: [
-    ['meta', { name: 'theme-color', content: '#0b0f14' }],
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/awesome-harness/favicon.svg' }],
-  ],
-
-  themeConfig: {
-    siteTitle: 'Agent Harness 全景',
-
-    locales: {
-      root: {
-        label: '简体中文',
-        lang: 'zh-CN',
+      themeConfig: {
         nav: [
           { text: '首页', link: '/' },
           { text: '前言', link: '/preface' },
@@ -196,9 +181,13 @@ export default defineConfig({
           copyright: '由 awesome-harness 整理维护',
         },
       },
-      en: {
-        label: 'English',
-        lang: 'en-US',
+    },
+    en: {
+      label: 'English',
+      lang: 'en-US',
+      title: 'Agent Harness Panorama',
+      description: 'A source-level study of 10 open-source agent harnesses — CodePilot, codex, deepchat, grok-build, kimi-code, Kun, MiMo-Code, multica, opencode, pi-mono',
+      themeConfig: {
         nav: [
           { text: 'Home', link: '/' },
           { text: 'Preface', link: '/preface' },
@@ -252,6 +241,15 @@ export default defineConfig({
           copyright: 'Curated by awesome-harness',
         },
       },
+    },
+  },
+
+  themeConfig: {
+    siteTitle: 'Agent Harness 全景',
+    // 语言切换器的 label/link（每语言的 nav/sidebar 等主题配置见顶层 locales.<key>.themeConfig）
+    locales: {
+      root: { label: '简体中文' },
+      en: { label: 'English' },
     },
   },
 })
