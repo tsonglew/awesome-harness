@@ -61,6 +61,12 @@
 
 另有 [llms.txt](https://tsonglew.github.io/awesome-harness/llms.txt) 提供给 AI 的文档索引。
 
+## 多语言
+
+- **简体中文（默认）**：根路径 `/`，全部既有 URL 不变
+- **English**：`/en/`，全书 16 页完整翻译
+- 右上角语言切换器可在两种语言间切换；导航、侧边栏、搜索、页脚均按语言本地化
+
 ## 本地开发
 
 ```bash
