@@ -5,7 +5,8 @@ let mermaidLoaded = false
 
 async function renderMermaid() {
   if (typeof window === 'undefined') return
-  const blocks = document.querySelectorAll('pre > code.language-mermaid')
+  // VitePress 把 mermaid 代码块渲染为 div.language-mermaid（Shiki 高亮后的 HTML）
+  const blocks = document.querySelectorAll('div.language-mermaid')
   if (!blocks.length) return
   const { default: mermaid } = await import('mermaid')
   if (!mermaidLoaded) {
@@ -25,18 +26,18 @@ async function renderMermaid() {
     })
     mermaidLoaded = true
   }
-  for (const code of blocks) {
-    const pre = code.parentElement
-    if (!pre || pre.dataset.rendered) continue
-    pre.dataset.rendered = '1'
+  for (const block of blocks) {
+    if (block.dataset.rendered) continue
+    block.dataset.rendered = '1'
     try {
-      const { svg } = await mermaid.render('mmd-' + Math.random().toString(36).slice(2), code.textContent)
+      const src = block.querySelector('pre')?.textContent ?? block.textContent
+      const { svg } = await mermaid.render('mmd-' + Math.random().toString(36).slice(2), src)
       const wrap = document.createElement('div')
       wrap.className = 'mermaid-wrap'
       wrap.innerHTML = svg
-      pre.replaceWith(wrap)
+      block.replaceWith(wrap)
     } catch (e) {
-      pre.dataset.rendered = 'failed'
+      block.dataset.rendered = 'failed'
       console.error('[mermaid] render failed:', e)
     }
   }
