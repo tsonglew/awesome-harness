@@ -1,6 +1,6 @@
 # 第十四章 · 选型指南
 
-> 没有最好的 harness，只有最合适的。本章按「你要解决什么问题」出发，走一遍决策路径。
+> 没有最好的 harness，只有最合适的。本章从「你要解决什么问题」出发，走一遍决策路径。
 
 ## 14.1 决策树
 
@@ -34,7 +34,7 @@
 
 ### 场景二：想要「终端里最好的界面」
 
-**→ grok-build**。全屏 TUI + 鼠标 + 内联 diff，接近 IDE 的观感；subagents 带 worktree 隔离，适合并行开发多个独立功能。如果你已经有一堆 Claude Code 的 skills / hooks / MCP 配置，它零配置全兼容——迁移成本最低。
+**→ grok-build**。全屏 TUI + 鼠标 + 内联 diff，接近 IDE 的观感；subagents 带 worktree 隔离，适合并行开发多个独立功能。如果你已经有一堆 Claude Code 的 skills / hooks / MCP 配置，它零配置全兼容，迁移成本最低。
 
 ### 场景三：不想被任何厂商绑定
 
@@ -74,9 +74,9 @@
 
 ## 14.4 选择前的最后提醒
 
-1. **许可证优先**：CodePilot（BSL-1.1，2029 转 Apache）、Kun（PolyForm Noncommercial）、multica（商用附加条款）——商用前先核对；
+1. **许可证优先**：CodePilot（BSL-1.1，2029 转 Apache）、Kun（PolyForm Noncommercial）、multica（商用附加条款），商用前先核对；
 2. **生态兼容性**：如果你已有 Claude Code 资产（skills/hooks/MCP 配置），grok-build、opencode 的兼容成本最低；
-3. **长任务 ≠ 短任务**：MiMo-Code 的记忆体系在短任务上是负担，pi 的极简在长任务上是短板——按任务形态选，而不是按名气选。
+3. **长任务 ≠ 短任务**：MiMo-Code 的记忆体系在短任务上是负担，pi 的极简在长任务上是短板。按任务形态选，而不是按名气选。
 
 <div class="chap-meta">
 <b>附录</b>术语表 —— 全书概念的速查字典

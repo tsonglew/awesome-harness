@@ -21,7 +21,7 @@
 
 ### 语言分布
 
-终端原生派呈现清晰的「系统语言偏好」：codex（Rust）、grok-build（Rust）押注性能与单二进制；opencode（Go→TS）与 kimi-code、MiMo-Code、pi（TypeScript）押注生态与迭代速度。桌面派统一 TypeScript（Electron）。唯一的异类是多ica——Go 后端 + Next.js 前端，因为它的工作重心是 Web 平台而非终端。
+终端原生派呈现清晰的「系统语言偏好」：codex（Rust）、grok-build（Rust）押注性能与单二进制；opencode（Go→TS）与 kimi-code、MiMo-Code、pi（TypeScript）押注生态与迭代速度。桌面派统一 TypeScript（Electron）。唯一的异类是 multica，Go 后端 + Next.js 前端，因为它的工作重心是 Web 平台而非终端。
 
 ### 交互形态
 
