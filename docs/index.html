@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Harness 项目全景 · tsonglew.github.io/awesome-harness</title>
+<meta name="description" content="整理主流开源 Agent Harness 项目（CodePilot、codex、deepchat、grok-build、kimi-code、Kun、MiMo-Code、multica、opencode、pi-mono）的功能特性与实现方式。">
+<style>
+  :root {
+    --bg: #0b0f14;
+    --bg-soft: #10161e;
+    --card: #131a23;
+    --card-hover: #18222e;
+    --border: #22303f;
+    --text: #d7e0ea;
+    --text-dim: #8ba0b5;
+    --text-faint: #5c7186;
+    --accent: #4cc2ff;
+    --accent-2: #a78bfa;
+    --accent-3: #34d399;
+    --gold: #fbbf24;
+    --mono: "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* ---------- header ---------- */
+  header {
+    position: relative;
+    padding: 64px 24px 48px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+    background:
+      radial-gradient(ellipse 60% 100% at 50% -20%, rgba(76,194,255,.14), transparent 60%),
+      radial-gradient(ellipse 40% 80% at 80% -10%, rgba(167,139,250,.10), transparent 60%),
+      var(--bg);
+    overflow: hidden;
+  }
+  header::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(76,194,255,.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(76,194,255,.05) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,.8), transparent 85%);
+    pointer-events: none;
+  }
+  header h1 {
+    position: relative;
+    font-size: clamp(28px, 5vw, 44px);
+    font-weight: 800;
+    letter-spacing: .5px;
+    background: linear-gradient(100deg, #fff 20%, var(--accent) 55%, var(--accent-2) 90%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  header .sub {
+    position: relative;
+    margin-top: 12px;
+    color: var(--text-dim);
+    font-size: 15px;
+    max-width: 720px;
+    margin-inline: auto;
+  }
+  header .count { position: relative; margin-top: 18px; font-size: 13px; color: var(--text-faint); font-family: var(--mono); }
+  /* ---------- layout ---------- */
+  main { max-width: 1180px; margin: 0 auto; padding: 40px 24px 80px; }
+  section { margin-bottom: 56px; }
+  h2 {
+    font-size: 21px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  h2 .no {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+    background: rgba(76,194,255,.1);
+    border: 1px solid rgba(76,194,255,.25);
+    border-radius: 6px;
+    padding: 2px 8px;
+  }
+  .sec-desc { color: var(--text-dim); font-size: 14px; margin-bottom: 22px; }
+  /* ---------- intro ---------- */
+  .intro {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 26px;
+    font-size: 14.5px;
+    color: var(--text-dim);
+  }
+  .intro b { color: var(--text); }
+  .intro code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: rgba(76,194,255,.08);
+    border: 1px solid rgba(76,194,255,.2);
+    border-radius: 5px;
+    padding: 1px 6px;
+    color: var(--accent);
+  }
+  /* ---------- search ---------- */
+  .searchbar {
+    display: flex; align-items: center; gap: 10px;
+    max-width: 420px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 14px;
+    margin-bottom: 26px;
+  }
+  .searchbar svg { flex: none; opacity: .5; }
+  .searchbar input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 14px;
+    font-family: var(--sans);
+  }
+  .searchbar input::placeholder { color: var(--text-faint); }
+  /* ---------- cards ---------- */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(345px, 1fr));
+    gap: 18px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: transform .15s ease, border-color .15s ease, background .15s ease;
+  }
+  .card:hover { transform: translateY(-3px); border-color: rgba(76,194,255,.45); background: var(--card-hover); }
+  .card .top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .card .name {
+    font-family: var(--mono);
+    font-size: 17px;
+    font-weight: 700;
+    color: #fff;
+    text-decoration: none;
+  }
+  .card .name:hover { color: var(--accent); }
+  .card .org { font-size: 12.5px; color: var(--text-faint); }
+  .card .stars {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--gold);
+    background: rgba(251,191,36,.08);
+    border: 1px solid rgba(251,191,36,.22);
+    border-radius: 20px;
+    padding: 1px 9px;
+    white-space: nowrap;
+  }
+  .card .tagline { font-size: 13.5px; color: var(--text-dim); }
+  .card .blk h4 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--text-faint);
+    margin-bottom: 6px;
+  }
+  .card .blk ul { list-style: none; }
+  .card .blk li {
+    font-size: 13px;
+    color: var(--text-dim);
+    padding-left: 16px;
+    position: relative;
+    margin-bottom: 3px;
+  }
+  .card .blk li::before {
+    content: "▹";
+    position: absolute; left: 0;
+    color: var(--accent);
+    font-size: 11px;
+    top: 1px;
+  }
+  .card .blk .imp { font-size: 13px; color: var(--text-dim); }
+  .card .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+  .chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,.02);
+    border-radius: 20px;
+    padding: 2px 9px;
+  }
+  .chip.lang { color: var(--accent-2); border-color: rgba(167,139,250,.3); }
+  .chip.hl { color: var(--accent-3); border-color: rgba(52,211,153,.3); }
+  .card .linkrow { display: flex; align-items: center; gap: 14px; }
+  .card .linkrow a.repo {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dashed rgba(76,194,255,.4);
+  }
+  .card .linkrow a.repo:hover { color: #fff; border-bottom-color: #fff; }
+  .card .one-liner {
+    font-size: 12.5px;
+    color: var(--accent-3);
+    border-left: 2px solid rgba(52,211,153,.35);
+    padding-left: 10px;
+  }
+  /* ---------- table ---------- */
+  .tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+  table { border-collapse: collapse; width: 100%; min-width: 900px; font-size: 13px; }
+  thead th {
+    text-align: left;
+    padding: 12px 14px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--text-faint);
+    background: rgba(255,255,255,.02);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0;
+    backdrop-filter: blur(6px);
+  }
+  tbody td {
+    padding: 11px 14px;
+    border-bottom: 1px solid rgba(34,48,63,.55);
+    color: var(--text-dim);
+    vertical-align: top;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: rgba(76,194,255,.035); }
+  td.proj { font-family: var(--mono); font-weight: 600; color: #fff; white-space: nowrap; }
+  .yes { color: var(--accent-3); }
+  .no { color: var(--text-faint); }
+  .partial { color: var(--gold); }
+  /* ---------- footer ---------- */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 26px 24px 40px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 12.5px;
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  .empty-note { text-align: center; color: var(--text-faint); padding: 30px 0; display: none; }
+  @media (max-width: 640px) {
+    header { padding: 44px 18px 34px; }
+    main { padding: 28px 16px 60px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Agent Harness 项目全景</h1>
+  <p class="sub">终端 Coding Agent / Agent Harness 是让 LLM 在真实代码仓库中自主「读代码 → 想方案 → 改文件 → 跑命令 → 验证」的执行框架。本站整理 10 个代表性开源项目的功能特性与实现方式。</p>
+  <p class="count" id="count"></p>
+</header>
+
+<main>
+  <!-- 说明 -->
+  <section>
+    <h2><span class="no">00</span>关于 Agent Harness</h2>
+    <div class="intro">
+      <p>
+        <b>Agent harness</b>（代理框架 / 脚手架）是指驱动 LLM 完成实际任务的工程外壳：它负责模型调用、工具（Tool）定义与执行、上下文组装、权限控制、会话与检查点管理。2024–2026 年间，各大厂商与开源社区围绕「终端里的编程助手」快速收敛出一套相似架构：<br><br>
+        ① <b>终端交互</b>（TUI/CLI）→ ② <b>Agent 循环</b>（thought → tool call → observation，支持流式输出）→ ③ <b>核心工具集</b>（读写文件、执行命令、搜索）→ ④ <b>权限与审批</b>（默认询问、allowlist、自动批准）→ ⑤ <b>扩展机制</b>（MCP、插件、自定义工具）→ ⑥ <b>会话持久化</b>（checkpoint / 会话恢复 / 日志）。
+      </p>
+      <p style="margin-top:10px">
+        它们的关键差异在于：<code>模型支持面</code>（OpenAI / Anthropic / 本地模型 / 任意兼容 API）、<code>UI 形态</code>（纯终端 vs TUI vs 可托管 Web）、<code>任务模型</code>（单会话 vs 多 agent 并行）与 <code>运行环境</code>（裸机沙箱 vs Docker / K8s 隔离）。
+      </p>
+    </div>
+  </section>
+
+  <!-- 项目卡片 -->
+  <section id="projects">
+    <h2><span class="no">01</span>项目卡片</h2>
+    <p class="sec-desc">按项目整理：定位、核心功能、实现方式、一句话亮点。点击项目名跳转 GitHub 仓库（star 数为 2026-08 调研时的近似值）。</p>
+    <div class="searchbar">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5c7186" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input id="search" type="text" placeholder="搜索项目、语言、特性…">
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="empty-note" id="empty">没有匹配的项目</div>
+  </section>
+
+  <!-- 对比表 -->
+  <section id="compare">
+    <h2><span class="no">02</span>横向对比</h2>
+    <p class="sec-desc">特性矩阵：● 支持 / ◐ 部分或有限支持 / ○ 不支持或未确认。</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>项目</th><th>语言</th><th>UI</th><th>模型支持</th>
+            <th>MCP</th><th>权限审批</th><th>Checkpoint</th><th>并行/多 Agent</th><th>特色</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  由 <a href="https://github.com/tsonglew/awesome-harness">awesome-harness</a> 整理维护 · 数据来自各项目 GitHub README，调研于 2026-08
+</footer>
+
+<script>
+// ---------- 项目数据 ----------
+// 字段: name, org, url, stars, tagline, features[], impl, oneLiner, chips[],
+//        table: { lang, ui, models, mcp, perm, ckpt, parallel, special }
+const PROJECTS = [
+  {
+    name: "CodePilot",
+    org: "op7418",
+    url: "https://github.com/op7418/CodePilot",
+    stars: "6.4k",
+    tagline: "多模型 AI agent 桌面客户端：以编码工具起步，扩展为通用 agent 客户端，可选接入 Claude Code CLI 引擎。",
+    features: [
+      "17+ 模型提供商：Anthropic、OpenRouter、Bedrock、Vertex、GLM、Kimi、Ollama、LiteLLM 等",
+      "MCP 支持（stdio / SSE / HTTP）+ skills 市场",
+      "会话暂停 / 恢复、checkpoint 回滚、双会话分屏",
+      "远程遥控：Telegram / 飞书 / Discord / QQ / 微信操控任务",
+      "双 agent 引擎：AI SDK 引擎 + Claude Code CLI 引擎（v0.48.0 起）",
+      "生成式 UI、cron 定时任务、用量统计",
+    ],
+    impl: "Electron + Next.js + TypeScript；Electron 内嵌本地 Next.js standalone 服务（127.0.0.1 随机端口）；会话存 SQLite WAL；文件编辑 / 终端命令 / git 操作按需交由 Claude Code CLI 执行。许可证 BSL-1.1（2029 年转 Apache-2.0）。",
+    oneLiner: "桌面 GUI + MCP/skills 生态 + 手机远程遥控，还能混用 Claude Code CLI 引擎",
+    chips: ["TypeScript", "Electron", "MCP", "Checkpoint", "远程遥控", "BSL-1.1"],
+    table: { lang: "TypeScript", ui: "桌面 GUI", models: "17+ 提供商", mcp: "yes", perm: "partial", ckpt: "yes", parallel: "no", special: "IM 远程遥控 + 双引擎" },
+  },
+  {
+    name: "codex",
+    org: "OpenAI",
+    url: "https://github.com/openai/codex",
+    stars: "104k",
+    tagline: "OpenAI 官方的终端编码 agent：「跑在终端里的轻量编码代理」。",
+    features: [
+      "4 种运行方式：交互式 / 单次 prompt / 静默 -q / 全自动 full-auto",
+      "默认沙箱：全自动模式下断网并限制在工作目录",
+      "三级审批模式：suggest（只读）/ auto-edit / full-auto",
+      "subagents 并行子任务（multi-agent v2，可配置子模型与并发）",
+      "MCP 客户端支持；AGENTS.md 项目指令 + ~/.codex/config.toml",
+      "多模态输入（截图）；线程历史（分页 / resume / 搜索）",
+      "/import 从 Cursor / Claude Code 迁移设置与会话",
+    ],
+    impl: "核心 Rust（codex-rs）+ TS/JS 层（CLI / SDK），Bazel + pnpm workspace、Nix flake；turn-based agent 循环（模型响应 → 工具调用 → 执行 → 反馈迭代）。认证走 ChatGPT 订阅或 API key；模型支持 GPT 系列及任意 OpenAI Chat Completions 兼容提供商（OpenRouter / Azure / Gemini / Ollama 等）。",
+    oneLiner: "沙箱 + 审批模式体系最严格，「终端即界面」，订阅 ChatGPT 即可免费用",
+    chips: ["Rust", "TypeScript", "MCP", "沙箱", "多 Agent", "Apache-2.0"],
+    table: { lang: "Rust + TS", ui: "终端 CLI", models: "GPT 系列 + 兼容 API", mcp: "yes", perm: "yes", ckpt: "yes", parallel: "yes", special: "严格沙箱 + 三级审批" },
+  },
+  {
+    name: "deepchat",
+    org: "ThinkInAIXYZ",
+    url: "https://github.com/ThinkInAIXYZ/deepchat",
+    stars: "6.2k",
+    tagline: "本地优先的 AI agent 桌面客户端：可运行自有 agent、ACP 编码 agent 与远程 bot。",
+    features: [
+      "ACP 一等支持：ACP 编码 agent 作为模型选择器入口，工作区展示 plan / 工具调用 / 终端输出",
+      "MCP 完整支持：Resources / Prompts / Tools，StreamableHTTP / SSE / Stdio，内置 Node 运行时",
+      "Skills 可安装 / 导入 / 导出，兼容 Claude Code / Codex / Cursor / Windsurf / Copilot 格式",
+      "Tape 风格会话记录：结构化历史、恢复、trace 预览",
+      "远程控制：Telegram / 飞书 / QQ / Discord / 微信",
+      "多窗口多 tab、Artifacts 渲染、内置搜索",
+    ],
+    impl: "Electron + Vue 3 + Electron-Vite + TypeScript（pnpm workspace、oxlint）；模型接入 DeepSeek / OpenAI / Anthropic / Gemini / Kimi / Grok / Ollama 等数十家，兼容 OpenAI / Gemini / Anthropic API 格式；第三方 ACP 编码 agent 作为外部引擎接入。",
+    oneLiner: "桌面聊天客户端 + agent 运行时 + 第三方 ACP 编码 agent 三合一",
+    chips: ["TypeScript", "Electron", "Vue 3", "MCP", "ACP", "Apache-2.0"],
+    table: { lang: "TypeScript", ui: "桌面 GUI", models: "数十家提供商", mcp: "yes", perm: "no", ckpt: "yes", parallel: "no", special: "ACP 编码 agent 集成" },
+  },
+  {
+    name: "grok-build",
+    org: "xAI",
+    url: "https://github.com/xai-org/grok-build",
+    stars: "24.2k",
+    tagline: "xAI 开源的终端编码 agent harness：全屏、鼠标交互的 TUI，可交互运行、headless 运行或经 ACP 嵌入 IDE。",
+    features: [
+      "全屏 TUI（含内联 diff 查看器）",
+      "Plan Mode：计划批准前禁用写工具",
+      "subagents 并行子任务，含 worktree 集成",
+      "skills / plugins / hooks / MCP / 市场（.grok/skills）",
+      "零配置兼容 Claude Code 生态：CLAUDE.md 与 .claude/ 下的 skills / agents / MCPs / hooks / rules",
+      "headless -p 模式（plain / json / streaming-json）供 CI；grok agent stdio 实现 ACP",
+      "有状态会话 -s / -r / -c 恢复、沙箱",
+    ],
+    impl: "Rust crate workspace：pager-bin（组合根）、pager（TUI）、shell（agent 运行时，leader / stdio / headless 入口）、tools（工具实现）、workspace（文件 / VCS / checkpoint），另有 config / MCP / sandbox crate；部分工具移植自 openai/codex 与 sst/opencode。认证走浏览器登录（SuperGrok / X Premium+）或 XAI_API_KEY；~/.grok/config.toml 可配自定义模型（OpenAI / Anthropic 协议，可指本地 Ollama）。",
+    oneLiner: "TUI + 运行时 + 扩展系统全公开，且与 Claude Code 生态零配置互通",
+    chips: ["Rust", "TUI", "MCP", "多 Agent", "Worktree", "Apache-2.0"],
+    table: { lang: "Rust", ui: "全屏 TUI", models: "Grok + 自定义", mcp: "yes", perm: "yes", ckpt: "yes", parallel: "yes", special: "Claude Code 生态兼容" },
+  },
+  {
+    name: "kimi-code",
+    org: "Moonshot AI",
+    url: "https://github.com/MoonshotAI/kimi-code",
+    stars: "6.0k",
+    tagline: "月之暗面（Moonshot AI）的终端编码代理：读改代码、执行 shell 命令、搜索文件、抓网页，自主规划下一步。",
+    features: [
+      "单二进制一键安装（免 Node.js）；专为长会话优化的 TUI + 快速启动",
+      "视频输入：拖入录屏让 agent 转成代码",
+      "AI 原生 MCP 配置：/mcp-config 对话式增改与认证",
+      "插件市场 + 子代理（coder / explore / plan）",
+      "生命周期 hooks 门控危险调用",
+      "ACP（Agent Client Protocol）接入 Zed / JetBrains",
+      "kimi -p 单发模式、262K 上下文、JSON streaming",
+    ],
+    impl: "TypeScript；单进程 CLI + TUI 架构，agent 循环为「规划 → 工具调用 → 反馈 → 调整」自主循环；工具经 MCP（HTTP / stdio / OAuth）扩展；会话 / 配置本地存储并支持跨版本迁移（前身为 Python 版 kimi-cli）；模型走 Kimi 平台 OAuth 或 Moonshot Open Platform API key，兼容 OpenAI 系 API。",
+    oneLiner: "把「AI 原生 MCP 配置」和单二进制分发做到极致的国产 CLI",
+    chips: ["TypeScript", "TUI", "MCP", "ACP", "视频输入", "MIT"],
+    table: { lang: "TypeScript", ui: "TUI", models: "Kimi + OpenAI 兼容", mcp: "yes", perm: "partial", ckpt: "partial", parallel: "partial", special: "视频输入 + AI 原生 MCP 配置" },
+  },
+  {
+    name: "Kun",
+    org: "KunAgent",
+    url: "https://github.com/KunAgent/Kun",
+    stars: "5.7k",
+    tagline: "本地优先的 AI agent 工作台：编码、写作、设计、研究、自动化一体，「不是另一个只会给出答案的聊天框」。",
+    features: [
+      "Direct 模式 + 实验性 Agent Graph：Lead Agent 建依赖图、委派受限子代理、验收后接力（不扩大权限）",
+      "Clarify → 设计 → 计划 → 编码 → 评审 → 交付的工作流；/plan、/review",
+      "长期目标、上下文压缩、fork、后台 shell；图任务可暂停 / 恢复 / 重试 / 停止",
+      "MCP、Skills、Hooks、.kunx 扩展、定时任务（Schedules）与可视化 Loops",
+      "沙箱、工具审批、敏感操作确认",
+    ],
+    impl: "TypeScript + Node 22.19+；Electron 桌面 GUI 与独立 TUI 共用 kun serve 本地运行时（HTTP API），共享线程 / 审批 / 模型连接 / 历史，服务端可无桌面跑 TUI；模型不绑定单一厂商：订阅登录、OpenAI / Anthropic 兼容 API、自托管模型，预设 DeepSeek / Claude / Gemini / Ollama / Kimi / MiMo 等。许可证 PolyForm Noncommercial。",
+    oneLiner: "Agent Graph 委派式工作流 + GUI / TUI 双端共用运行时",
+    chips: ["TypeScript", "Electron", "GUI+TUI", "MCP", "Agent Graph", "PolyForm"],
+    table: { lang: "TypeScript", ui: "GUI + TUI", models: "多厂商 + 自托管", mcp: "yes", perm: "yes", ckpt: "yes", parallel: "partial", special: "Agent Graph 委派工作流" },
+  },
+  {
+    name: "MiMo-Code",
+    org: "Xiaomi MiMo",
+    url: "https://github.com/XiaomiMiMo/MiMo-Code",
+    stars: "12.6k",
+    tagline: "小米开源的终端原生编码 agent harness，口号 Where Models and Agents Co-Evolve；本质是 opencode 的 fork 并大幅改造。",
+    features: [
+      "四层持久记忆：MEMORY.md、checkpoint.md、notes.md、tasks/ 进度日志（SQLite FTS5）",
+      "独立 checkpoint-writer 子代理：继承父 KV cache 廉价落盘，上下文 20% / 45% / 70% 自动触发并可重建",
+      "build / plan / compose 三种模式（Tab 切换、首条消息后锁定）",
+      "on-demand 并行子代理",
+      "/goal + 独立 judge 模型验证完成条件，防过早乐观收尾",
+      "JS 工作流脚本（deep-research 等）与 20+ skills；/dream、/distill 自我进化；/voice 语音输入",
+    ],
+    impl: "TypeScript；沿用 opencode 的服务端 / 客户端结构（fork 后包名改为 @mimo-ai/*），工具定义与 MCP / 插件体系继承自 opencode；模型支持 MiMo 平台 OAuth、Codex OAuth、Claude Code 凭据导入及 75+ OpenAI 兼容提供商。",
+    oneLiner: "KV-cache 共享的 checkpoint 机制把 200+ 步长程任务的稳定性做成卖点",
+    chips: ["TypeScript", "TUI", "MCP", "Checkpoint", "多 Agent", "MIT"],
+    table: { lang: "TypeScript", ui: "TUI", models: "MiMo + 75+ 兼容", mcp: "yes", perm: "yes", ckpt: "yes", parallel: "yes", special: "分层记忆 + checkpoint 子代理" },
+  },
+  {
+    name: "multica",
+    org: "multica-ai",
+    url: "https://github.com/multica-ai/multica",
+    stars: "44k",
+    tagline: "开源的「托管 agent 平台」：把 Claude Code / Codex 等编码 agent 变成真正的队友，像派 issue 一样派任务。",
+    features: [
+      "Workspace 隔离；agent 一等公民：接单、报告进度、报 blocker、发评论",
+      "issue 全生命周期：enqueue → claim → start → complete/fail，WebSocket 实时进度流",
+      "Runtime 守护进程自动探测本机可用的 agent CLI 并拉起执行",
+      "Skills：成功的解决方案沉淀为可复用、版本化、可共享的 SKILL.md",
+      "Squads：Lead agent 路由分工；Autopilots：cron / webhook 定时派单",
+    ],
+    impl: "Go 后端（Chi + sqlc + gorilla/websocket）+ Next.js 前端 + PostgreSQL 17 + pgvector（skill 语义检索）；本地 daemon 作为执行运行时，也可用云实例；驱动 Claude Code、Codex、OpenCode、OpenClaw、Hermes、Gemini、Cursor Agent、Kimi 等 13+ 种 agent CLI（自身不带模型）；自托管走官方 Docker 镜像。",
+    oneLiner: "agent 之上的「任务分发与协作中层」（类 Jira for agents）",
+    chips: ["Go", "Next.js", "Web", "PostgreSQL", "多 Agent"],
+    table: { lang: "Go + TS", ui: "Web 平台", models: "无（驱动 13+ agent CLI）", mcp: "no", perm: "no", ckpt: "partial", parallel: "yes", special: "issue 全生命周期编排" },
+  },
+  {
+    name: "opencode",
+    org: "SST / Anomaly",
+    url: "https://github.com/sst/opencode",
+    stars: "190k",
+    tagline: "开源终端 AI 编码 agent，定位为 Claude Code 的供应商中立开源替代品（原 sst/opencode，最早为 opencode-ai/opencode）。",
+    features: [
+      "终端 TUI + 桌面 App（beta）；client / server 架构：本地 server 处理 AI / 文件 / 状态，TUI / 桌面 / web / IDE（via ACP）多客户端可连",
+      "内置 build / plan 双 agent（Tab 切换，plan 只读并需许可执行 bash）与 @general 子 agent",
+      "MCP 一等公民：stdio / SSE / Streamable HTTP、OAuth、allow / deny 权限，schema 兼容 Claude Code mcpServers",
+      "SQLite 会话持久化：resume / retry / revert 与 export / import",
+      "LSP 支持 40+ 语言；opencode run 无头模式",
+      "75+ 模型提供商，支持本地模型（Ollama / LM Studio / vLLM）",
+    ],
+    impl: "单二进制 CLI；TUI 原用 Go（Bubble Tea，vim 风格键位），正在迁移至 TypeScript monorepo（bun + turbo）；模型层用 Vercel AI SDK + models.dev 目录，支持 Anthropic、OpenAI、Google、Bedrock 及 openai-compatible 本地模型；插件 / agent / skills（markdown frontmatter）扩展。",
+    oneLiner: "最接近 Claude Code 的开源平替：MCP 原生 + client/server 架构 + 模型全解耦",
+    chips: ["Go → TS", "TUI", "桌面 App", "MCP", "LSP", "MIT"],
+    table: { lang: "Go → TS", ui: "TUI + 桌面", models: "75+ 提供商", mcp: "yes", perm: "yes", ckpt: "yes", parallel: "partial", special: "client/server 多客户端" },
+  },
+  {
+    name: "pi-mono (Pi)",
+    org: "earendil-works (badlogic)",
+    url: "https://github.com/earendil-works/pi",
+    stars: "84k",
+    tagline: "「我讨厌所有编码 agent，所以自己写了一个」——极简主义终端编码 agent + agent 工具包 monorepo（原 badlogic/pi-mono）。",
+    features: [
+      "仅 4 个内置工具：read / write / edit / bash；system prompt 不足 1000 tokens",
+      "刻意排除：子 agent、权限弹窗、plan 模式",
+      "自定义差分渲染 TUI（pi-tui）防闪烁",
+      "会话树：fork / compact，JSONL 存储",
+      "4 种运行模式：交互 / print / JSON / RPC / SDK",
+      "extensions / skills / packages；会话可发布到 Hugging Face 供 OSS agent 研究",
+    ],
+    impl: "TypeScript monorepo（7 个 npm 包）：pi-ai（统一多提供商 LLM API，20+ 提供商，支持 Claude Pro / ChatGPT Plus / Copilot 订阅登录）、pi-agent-core（agent 运行时）、pi-coding-agent（CLI）、pi-tui、pi-web-ui、pi-mom（Slack bot）、pi-pods（vLLM 远程 GPU）；无内置权限 / 沙箱系统，隔离可选：Gondolin 扩展（Linux micro-VM）、Docker 容器、OpenShell 策略沙箱。",
+    oneLiner: "最少工具、最小提示词、零弹窗的反模式极简 agent + 可复用 SDK",
+    chips: ["TypeScript", "TUI", "极简主义", "SDK", "MIT"],
+    table: { lang: "TypeScript", ui: "TUI", models: "20+ 提供商", mcp: "no", perm: "no", ckpt: "yes", parallel: "no", special: "4 工具极简哲学" },
+  },
+];
+
+// ---------- 渲染 ----------
+const $ = (s) => document.querySelector(s);
+const grid = $("#grid"), tbody = $("#tbody");
+
+function chipCls(c) {
+  const l = c.toLowerCase();
+  if (/(rust|go|python|typescript|zig|kotlin|c\+\+|java|swift)/.test(l)) return "chip lang";
+  if (/(mcp|checkpoint|parallel|multi)/.test(l)) return "chip hl";
+  return "chip";
+}
+
+function renderCards(list) {
+  grid.innerHTML = list.map(p => `
+    <article class="card">
+      <div class="top">
+        <a class="name" href="${p.url}" target="_blank" rel="noopener">${p.name}</a>
+        <span class="org">${p.org}</span>
+        ${p.stars ? `<span class="stars">★ ${p.stars}</span>` : ""}
+      </div>
+      <p class="tagline">${p.tagline}</p>
+      <div class="blk"><h4>核心功能</h4><ul>${p.features.map(f => `<li>${f}</li>`).join("")}</ul></div>
+      <div class="blk"><h4>实现方式</h4><p class="imp">${p.impl}</p></div>
+      <div class="chips">${p.chips.map(c => `<span class="${chipCls(c)}">${c}</span>`).join("")}</div>
+      <div class="linkrow">
+        <a class="repo" href="${p.url}" target="_blank" rel="noopener">↗ GitHub 仓库</a>
+        <span class="one-liner">${p.oneLiner}</span>
+      </div>
+    </article>`).join("");
+  $("#empty").style.display = list.length ? "none" : "block";
+}
+
+function renderTable() {
+  const mark = (v) => v === "yes" ? '<span class="yes">●</span>' : v === "partial" ? '<span class="partial">◐</span>' : '<span class="no">○</span>';
+  tbody.innerHTML = PROJECTS.map(p => `
+    <tr>
+      <td class="proj">${p.name}</td>
+      <td>${p.table.lang}</td>
+      <td>${p.table.ui}</td>
+      <td>${p.table.models}</td>
+      <td>${mark(p.table.mcp)}</td>
+      <td>${mark(p.table.perm)}</td>
+      <td>${mark(p.table.ckpt)}</td>
+      <td>${mark(p.table.parallel)}</td>
+      <td>${p.table.special}</td>
+    </tr>`).join("");
+}
+
+$("#search").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) return renderCards(PROJECTS);
+  renderCards(PROJECTS.filter(p =>
+    [p.name, p.org, p.tagline, p.impl, ...p.chips, ...p.features].join(" ").toLowerCase().includes(q)
+  ));
+});
+
+renderCards(PROJECTS);
+renderTable();
+$("#count").textContent = "共收录 " + PROJECTS.length + " 个项目 · 调研日期 2026-08-05";
+</script>
+</body>
+</html>
